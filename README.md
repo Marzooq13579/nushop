@@ -60,10 +60,81 @@ npm start
 
 ### Gemini access
 
-Copy [.env.example](.env.example) to `.env` if missing. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on macOS/Linux. Keep credentials private. Live calls can incur charges.
+Gemini is the only external AI service used at runtime. Once installed, NuShop can run offline evaluations and exact-title lookups without credentials. Natural-language searches and help questions require **one** of the following setups. Use your own credentials. Live calls consume quota and may incur charges.
 
-- **Google Cloud ADC** — Leave `GEMINI_API_KEY` empty, unset `GOOGLE_API_KEY`, set `GOOGLE_CLOUD_PROJECT` to a project with model access and run `gcloud auth application-default login` on the host. The default location is `global`.
-- **Gemini Developer API** — Set `GEMINI_API_KEY` if your account supports both configured models. This path has stub coverage. Live evaluation used ADC.
+| Choose | What you need | Project ID in NuShop |
+|---|---|---|
+| Gemini Developer API | A Gemini API key from Google AI Studio | No. The key is already associated with a project. |
+| Google Cloud with Application Default Credentials (ADC) | Google Cloud CLI, access to a Cloud project and permission to invoke its models | Yes. Set `GOOGLE_CLOUD_PROJECT` or pass the project to the Docker launcher. |
+
+**Create the local settings file once.** Run one of these in the directory containing `package.json`. The Docker launcher also creates it on first startup.
+
+```powershell
+# Windows PowerShell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+```bash
+# macOS / Linux
+[ -f .env ] || cp .env.example .env
+```
+
+Edit the existing lines in `.env`. Keep the other defaults. Replace the placeholders below. Never commit or share `.env`, API keys or ADC files. Restart the app after changes.
+
+#### Option A — Gemini Developer API key
+
+1. Open [Google AI Studio API keys](https://aistudio.google.com/apikey). Sign in and create a key for a project you can use. See [Google's key setup guide](https://ai.google.dev/gemini-api/docs/api-key).
+2. Set these two lines in `.env`. No local Google Cloud CLI login is needed.
+
+```dotenv
+GEMINI_API_KEY=REPLACE_WITH_YOUR_GEMINI_API_KEY
+GOOGLE_CLOUD_PROJECT=
+```
+
+3. Start with `npm start` for native Node, `./start.ps1 -Auth Key` for Windows Docker or `bash start.sh --auth key` for macOS/Linux Docker.
+
+A nonblank `GEMINI_API_KEY` selects the Developer API. Confirm that your key has access to the configured models. If your organization disallows API keys, use Option B.
+
+#### Option B — Google Cloud ADC (used in live testing)
+
+1. In the [Cloud Console](https://console.cloud.google.com/), select a project. Copy the **project ID**, not its display name or numeric project number. Confirm billing, quota and access to the [Vertex AI API](https://console.cloud.google.com/apis/library/aiplatform.googleapis.com) and the required models. Ask your project administrator if you lack permission to enable the API or invoke models.
+2. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) on the host. Run the following even when using Docker. Replace `example-shop-123456` with your project ID. The first command creates local application credentials through a browser sign-in. Signing in to the CLI alone does not complete this step.
+
+```sh
+gcloud auth application-default login
+gcloud auth application-default set-quota-project example-shop-123456
+```
+
+The second command selects the ADC quota project and requires permission to use services on that project. If your organization provides a separate quota project, use its ID for that command. See [local ADC setup](https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment) and [quota project permissions](https://docs.cloud.google.com/sdk/gcloud/reference/auth/application-default/set-quota-project).
+
+3. Set these lines in `.env`. Leave the key empty and make sure neither `GEMINI_API_KEY` nor `GOOGLE_API_KEY` is exported in the terminal. The example uses the same project for model requests and quota.
+
+```dotenv
+GEMINI_API_KEY=
+GOOGLE_CLOUD_PROJECT=example-shop-123456
+GOOGLE_CLOUD_LOCATION=global
+```
+
+4. Run `npm start`, `./start.ps1 -Auth ADC` or `bash start.sh --auth adc`. Docker mounts the host ADC file read-only. Do not copy the credential JSON into the project. For Docker only, you can supply the project directly with `-Project example-shop-123456` or `--project example-shop-123456`.
+
+#### Verify a live request
+
+In the browser, type **cheapest formal trousers in 32**. With a native installation you can also run the following from the project directory.
+
+```sh
+npm run ask -- "cheapest formal trousers in 32"
+```
+
+Look for `status: matched` in View JSON or the CLI output, with waist 32 and ascending price order. Try **How long do I have to return something?** to check help selection and citations. The bundled policy is HC-014. A healthy server or an exact product title alone does not verify Gemini access.
+
+| Symptom | What to check |
+|---|---|
+| Wrong authentication method | Shell variables can override `.env`. Clear stale keys in the current terminal and restart. In PowerShell use `Remove-Item Env:GEMINI_API_KEY,Env:GOOGLE_API_KEY -ErrorAction SilentlyContinue`. In Bash use `unset GEMINI_API_KEY GOOGLE_API_KEY`. |
+| ADC file missing or expired | Run `gcloud auth application-default login` on the host again, then restart the launcher. |
+| Provider unavailable / HTTP 503 | Check the project ID, enabled API, model permissions, billing, quota and connectivity. A provider quota error can surface as 503 from NuShop. |
+| Model unavailable | Check `GEMINI_MODEL=gemini-3.5-flash-lite` and `GEMINI_FALLBACK_MODEL=gemini-3.8-flash` against your account and region. The fallback handles validation repairs. It does not retry authentication or quota failures. |
+
+Default help retrieval uses full text for the bundled articles. Larger collections in auto mode or explicit hybrid mode also use `gemini-embedding-001` with the same credentials. No separate embedding key is required. Live evaluation used Cloud ADC. The API-key path was tested with a stub.
 
 ## Architecture
 
