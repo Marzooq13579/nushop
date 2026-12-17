@@ -4,22 +4,28 @@ A clothing search and help assistant built with Node.js 24, TypeScript, Express 
 
 ## Start here
 
-Run commands in the extracted `nushop` directory beside `package.json`. Choose Docker or Node. The catalog and help files ship with the project. No database is required.
+After accepting the GitHub invitation, clone the private repository with your GitHub account. Run all commands from the repository root beside `package.json`. The catalog and help files ship with the project. No database is required.
+
+### Prerequisites on a fresh machine
+
+- **Docker installed and running** for the Docker setup. Use Docker Desktop with Linux containers or Docker Engine with Compose v2 supporting `up --wait`. The image includes Node.js 24 and npm.
+- **A Gemini API key or Google Cloud Application Default Credentials (ADC)** for natural-language searches and help answers. See [Gemini access](#gemini-access) for setup. Without credentials, the launchers start a local demo with exact-title search.
+
+Prefer to run without Docker? See [Quick review with Node.js 24](#quick-review-with-nodejs-24).
 
 ### Docker launchers
 
-Install and start Docker Desktop with Linux containers or Docker Engine with Compose v2 supporting `up --wait`. No host Node installation is required.
+Run the start command for your platform. When finished, run the corresponding stop command from the same directory.
 
-**macOS and Linux** use Bash and curl. Run this from the project directory.
+| Platform | Start | Stop |
+|---|---|---|
+| Windows (PowerShell 5.1+) | `./start.ps1` | `./start.ps1 -Stop` |
+| macOS / Linux (Bash and curl) | `bash start.sh` | `bash start.sh --stop` |
 
-```bash
-bash start.sh
-```
+On any platform, you can also stop and remove the application containers with the following command. It preserves your `.env` file, credentials and Docker image.
 
-**Windows** uses PowerShell 5.1 or newer.
-
-```powershell
-./start.ps1
+```sh
+docker compose down
 ```
 
 Both launchers create a missing `.env` from the example, preserve existing settings, build the image, wait for health, check the React assets and open the URL when a desktop is available. The default is http://127.0.0.1:3000. Auto mode prefers a configured Gemini key, then a Google Cloud project with ADC. With neither configured it starts a **local demo**. Try the exact title `Loom & Co Sequin Maxi Dress`. Natural-language interpretation and help require [Gemini access](#gemini-access).
@@ -31,26 +37,28 @@ Both launchers create a missing `.env` from the example, preserve existing setti
 | Local demo on another port | `bash start.sh --auth local --port 3100` | `./start.ps1 -Auth Local -Port 3100` |
 | Validate settings without starting | `bash start.sh --check` | `./start.ps1 -Check` |
 | Skip browser launch | `bash start.sh --no-open` | `./start.ps1 -NoOpen` |
-| Stop and remove container | `bash start.sh --stop` | `./start.ps1 -Stop` |
 
 For a nonstandard ADC path add `--adc-file "/path/to/application_default_credentials.json"` or `-AdcFile` in PowerShell. The credential file is mounted read-only. On native Linux run the script as your ordinary Docker-enabled user so the container can read your private ADC file. Use `docker compose logs nushop` for diagnostics. The launch check verifies the server and UI assets. Test a live shopper message separately to confirm model access.
 
-### Native install and evaluation
+### Quick review with Node.js 24
 
-Install Node.js 24 and npm. These commands run without model credentials after installing dependencies.
+Install dependencies, run one shopper message and evaluate the bundled data. These commands work without credentials.
 
 ```sh
 npm ci
 npm run ask -- "Loom & Co Sequin Maxi Dress"
 npm run eval
-npm test
-npm run lint:check
 ```
 
-The exact title returns ten in-stock variants across three products in the bundled catalog. For natural language, configure access below, then run either the CLI or the web app.
+The exact title returns ten in-stock variants across three products. To test natural language, follow [Gemini access](#gemini-access) and run `npm run ask -- "navy shirt in L under 1500"`. For the browser UI, run `npm start` or use the Docker launchers above.
+
+See [engineering decisions](DECISIONS.md), [evaluation results](#how-to-read-the-results) and [screenshots](#screenshots).
+
+### Native install and evaluation
+
+After the quick review, run `npm test` and `npm run lint:check` for regression tests, formatting and type checks. With Gemini configured, try the parser, help desk and web app.
 
 ```sh
-npm run ask -- "navy shirt in L under 1500"
 npm run parse -- "cheapest formal trousers in 32"
 npm run ask -- "is delivery free and can I exchange sizes?"
 npm start
@@ -201,9 +209,23 @@ Edit [assistant_config.yaml](assistant_config.yaml) and restart. Set `persona` t
 
 ## How to read the results
 
+On the supplied catalog, all 306 colour, size and strict price combinations agreed with an independent calculation from the raw data. Of these, 155 correctly returned no exact match (`empty`). The remaining searches produced 445 matches counting repeats across budgets (`occurrences`), covering 260 unique offers (`distinct`). With the default three-offer limit, 321 offers appear across the first pages (`visible`). These counts measure coverage. Live language accuracy is evaluated separately.
+
+The most concerning failure was an unsupported payment answer. A quote can appear in a current article without answering the shopper’s specific question. I would prioritize this over improving recall on vague searches.
+
 - `npm run eval` checks 306 catalog combinations against an independent oracle, 53 sparse records, 25 scripted messages, six follow-up turns and 20 extras. Scripted plans isolate backend behavior from Gemini. Run on the original data.
 - `npm test` runs 80 automated tests. `npm run eval:live` sends 31 supplied messages through Express and Gemini. A prior run passed 31/31. A subsequent run passed 28/31 on the first run. All three provider errors passed on a separate sequential retry with both chains replayed. These examples informed prompt development.
 - The separate shopper benchmark passed 98/101 scored model cases. A Hinglish exclusion, a human-support request and an unsupported payment question failed. Results can vary. See [model measurements](benchmarks/README.md) and [engineering decisions](DECISIONS.md).
 - `node eval/retrieval.ts` checks lexical candidates. Add `--hybrid` after the script name and load credentials with `node --env-file-if-exists=.env eval/retrieval.ts --hybrid` for the optional live embedding check. Retrieval coverage measures evidence availability, not answer accuracy.
 
 For HTTP 503, check credentials, model access and quota. HTTP 502 indicates malformed model output. If Docker cannot connect, start the Linux engine and verify `docker info`. Native installation runs independently of Docker.
+
+## Screenshots
+
+| Search and price sorting | Variant prices and stock |
+|---|---|
+| ![Cheapest formal trousers in waist 32](nushop_screenshots/nushop_demo_1.png) | ![Expanded trousers with individual prices and stock counts](nushop_screenshots/nushop_demo_2.png) |
+| **No exact match and labelled alternatives** | **Out-of-scope request and return to shopping** |
+| ![Navy shirt request with the relaxed filter shown per alternative](nushop_screenshots/nushop_demo_3.png) | ![The assistant declines a milk request and handles a dress search](nushop_screenshots/nushop_demo_4.png) |
+| **Policy answer with a source** | **Unverified policy and support link** |
+| ![Return window with article, section and version](nushop_screenshots/nushop_demo_5.png) | ![The assistant cannot confirm shipping to Nepal and offers support](nushop_screenshots/nushop_demo_6.png) |

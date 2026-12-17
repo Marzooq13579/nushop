@@ -4,7 +4,7 @@
 
 I treat the catalog as a single inventory snapshot. A shopper asking for a size wants a purchasable variant in that size. Its own stock must be positive and its INR selling price controls eligibility. Three SKU strings repeat, so I identify offers by product ID and SKU. Missing evidence cannot satisfy a hard filter, even an exclusion.
 
-The six opening examples define the boundary between interpretation and execution.
+I treat explicit requirements as filters and subjective language as ranking signals. The model interprets intent and wording. Code checks equality, stock, price boundaries and sort order.
 
 - **Navy shirt in L under 1500.** Check all four conditions on one variant and exclude ₹1,500 itself.
 - **Cheapest formal trousers in 32.** Interpret 32 as waist and formal as mandatory, then sort by price.
@@ -51,4 +51,6 @@ I avoid automatic typo correction because a guess can change a brand or size. Tr
 
 ## AI tool use
 
-I used ChatGPT and Astra to critique the architecture and Codex to implement changes, generate tests and trace failures. I rejected an AI-generated pants-to-trousers mapping because another catalog might distinguish both labels. The replacement gives exact categories priority and accepts a model-suggested alternative only when the catalog contains it.
+I used ChatGPT with GPT-6.3 Astra to review the architecture and challenge my assumptions about catalog ingestion. I used Codex with GPT-6.3 Astra in Light mode to implement changes, write tests and investigate failures.
+
+During testing, I found that a rule Codex added always asked which item the shopper meant by “Is this available in XL?” even after a white-shirt search. That interrupted the conversation and the next search lost the size. I had Codex remove the forced clarification and add a regression test. With an active search, XL now narrows the results to three in-stock white shirts in this example. Without context, the assistant still asks for clarification.
