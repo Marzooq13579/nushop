@@ -2,6 +2,8 @@
 
 A clothing search and help assistant built with Node.js 24, TypeScript, Express 5, React and Gemini. Ask for a product, refine the filters, or ask about a store policy. Every exact offer must satisfy all mandatory filters on **one in-stock variant**. Help answers quote current articles and link to their sources.
 
+[Setup](#start-here) · [Assignment coverage](#assignment-coverage) · [Architecture](#architecture) · [Evaluation](#how-to-read-the-results) · [Screenshots](#screenshots)
+
 ## Start here
 
 After accepting the GitHub invitation, clone the private repository with your GitHub account. Run all commands from the repository root beside `package.json`. The catalog and help files ship with the project. No database is required.
@@ -12,6 +14,31 @@ After accepting the GitHub invitation, clone the private repository with your Gi
 - **A Gemini API key or Google Cloud Application Default Credentials (ADC)** for natural-language searches and help answers. See [Gemini access](#gemini-access) for setup. Without credentials, the launchers start a local demo with exact-title search.
 
 Prefer to run without Docker? See [Quick review with Node.js 24](#quick-review-with-nodejs-24).
+
+## Assignment coverage
+
+All six phases are implemented. [Skip to Docker setup](#docker-launchers) or [run the offline evaluation](#quick-review-with-nodejs-24).
+
+| Phase | What NuShop does | How to verify |
+|---|---|---|
+| 0 · Inspect the data | Profiles 155 products and 537 variants, including 53 products with sparse metadata. | `npm run catalog` |
+| 1 · Understand a message | Extracts intent, mandatory filters, preferences, exclusions and sorting. | `npm run parse -- "cheapest formal trousers in 32"` |
+| 2 · Find matching products | Checks every requirement against the same in-stock variant. If nothing qualifies, close matches identify the relaxed constraint. | [Search examples](#screenshots) |
+| 3 · Answer help questions | Cites the current article, section and URL or acknowledges missing evidence and links to support. | Compare “How long do I have to return something?” with “Do you ship to Nepal?” |
+| 4 · Evaluate accuracy | Checks results against an independent catalog calculation and tests scripted conversations. | `npm run eval` · [Results](#how-to-read-the-results) |
+| 5 · Explain decisions | Documents assumptions, alternatives, trade-offs, failure modes, priorities and AI tool use. | [DECISIONS.md](DECISIONS.md) |
+
+### Bonus features
+
+| Feature | Implementation |
+|---|---|
+| **Multi-turn conversations** | In the same chat, try “White shirts, nothing expensive” then “Is this available in XL?” The assistant keeps the colour, category and price preference and adds size XL. Clear or refresh resets the context. |
+| Configurable replies | [assistant_config.yaml](assistant_config.yaml) controls persona, language and verbosity independently of product matching. |
+| Docker and React UI | The [launchers](#docker-launchers) build and serve the chat UI with paginated results, variant details and clickable citations. |
+| Seller instructions and unrelated requests | Seller descriptions stay out of the extraction prompt. Unrelated requests receive an out-of-scope reply. |
+| Deeper evaluation | `npm test` runs regression checks. The [model comparison](benchmarks/README.md) reports failures, measured latency and **estimated** token costs. |
+
+## Installation
 
 ### Docker launchers
 
