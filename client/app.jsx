@@ -37,6 +37,7 @@ function Icon({ name }) {
 }
 const op = { anyOf: '=', noneOf: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥' };
 function Chips({ data }) {
+  if (data.settings?.show_reasoning === false) return null;
   const q = data.query;
   const chips =
     q.intent === 'help'
@@ -53,7 +54,13 @@ function Chips({ data }) {
           ];
   return (
     <>
-      <h3>Understood as</h3>
+      <h3>
+        {data.settings?.language === 'hi'
+          ? '\u0938\u092e\u091d\u0947 \u0917\u090f \u092b\u093f\u0932\u094d\u091f\u0930'
+          : data.settings?.language === 'hinglish'
+            ? 'Aapke filters'
+            : 'Understood as'}
+      </h3>
       <div className={'chips ' + data.status}>
         {chips.map((x, i) => (
           <code key={i}>{x}</code>
@@ -182,26 +189,44 @@ function Text({ text }) {
 function Answer({ data }) {
   const { message, status, results, citations } = data;
   if (status === 'answered')
-    return citations.map((c, i) => (
-      <section key={c.url}>
-        <p>
-          <Text text={message.split('\n')[i].replace(/ \[.*\]\(https:.*\)$/, '')} />
-        </p>
-        <aside className="source">
-          <h3>Answered from</h3>
-          <b>{c.title}</b>
-          {c.section !== c.title && <div>Section: {c.section}</div>}
-          <a href={c.url} target="_blank" rel="noreferrer">
-            {c.url.replace('https://', '')} ↗
-          </a>
-          <div className="sku">
-            {c.id} · v{c.version}
-            {c.updated ? ' · updated ' + c.updated : ''}
-          </div>
-        </aside>
-      </section>
-    ));
+    return (
+      <>
+        {data.summary && <p>{data.summary}</p>}
+        {citations.map((c, i) => (
+          <section key={c.url}>
+            <p>
+              <Text
+                text={(data.passages ?? message.split('\n'))[i].replace(/ \[.*\]\(https:.*\)$/, '')}
+              />
+            </p>
+            <aside className="source">
+              <h3>Answered from</h3>
+              <b>{c.title}</b>
+              {c.section !== c.title && <div>Section: {c.section}</div>}
+              <a href={c.url} target="_blank" rel="noreferrer">
+                {c.url.replace('https://', '')} ↗
+              </a>
+              <div className="sku">
+                {c.id} · v{c.version}
+                {c.updated ? ' · updated ' + c.updated : ''}
+              </div>
+            </aside>
+          </section>
+        ))}
+      </>
+    );
   if (status === 'abstained') {
+    if (data.summary)
+      return (
+        <aside>
+          {data.summary}{' '}
+          {data.contact && (
+            <a href={data.contact} target="_blank" rel="noreferrer">
+              {data.contactLabel}
+            </a>
+          )}
+        </aside>
+      );
     const [body, url] = message.split(' [Contact support](');
     return (
       <aside>
@@ -218,13 +243,11 @@ function Answer({ data }) {
   if (status === 'empty')
     return (
       <>
-        <aside className="notice">
-          <b>No exact match.</b> No in-stock item meets every requirement.
-        </aside>
+        <aside className="notice">{data.summary ?? 'No exact match.'}</aside>
         {data.alternatives?.length > 0 && (
           <section className="suggestions">
             <h3>Close matches</h3>
-            <p>Each option changes just one requirement.</p>
+            {!data.summary && <p>Each option changes just one requirement.</p>}
             {data.alternatives.map((item) => (
               <Offer key={JSON.stringify([item.productId, item.sku])} item={item} />
             ))}
@@ -239,7 +262,12 @@ function Products({ data }) {
   const [page, setPage] = useState(0);
   const [all, setAll] = useState(false);
   const top = useRef(null);
-  const { size, count, pages, start, end, items } = productPage(data.results, page, all);
+  const { size, count, pages, start, end, items } = productPage(
+    data.results,
+    page,
+    all,
+    data.settings?.max_results,
+  );
   function go(next, showAll = false) {
     setPage(next);
     setAll(showAll);
@@ -247,12 +275,15 @@ function Products({ data }) {
   }
   return (
     <div ref={top} className="products">
-      <p aria-live="polite">
-        <b>
-          {count} {count === 1 ? 'product' : 'products'}
-        </b>{' '}
-        · {data.total} matching {data.total === 1 ? 'variant' : 'variants'} in stock
-      </p>
+      {data.summary && <p aria-live="polite">{data.summary}</p>}
+      {!data.summary && (
+        <p>
+          <b>
+            {count} {count === 1 ? 'product' : 'products'}
+          </b>{' '}
+          · {data.total} matching {data.total === 1 ? 'variant' : 'variants'} in stock
+        </p>
+      )}
       {count > size && (
         <div className="range">
           Showing {start + 1}–{end} of {count}
@@ -383,7 +414,7 @@ function App() {
             {(data || error) && (
               <footer>
                 <button onClick={() => edit(message)}>Edit question</button>
-                {data && (
+                {data && data.settings?.show_reasoning !== false && (
                   <details>
                     <summary>View JSON</summary>
                     <pre>{JSON.stringify(data, null, 2)}</pre>

@@ -36,9 +36,9 @@ Hydrogen hit a quota limit. We tested 3.1 Flash-Lite, 3.7 Flash and 3.5 Flash-Li
 | 3.7 Flash | 31/31 | 98/101 | 4.87 s |
 | 3.5 Lite + 3.8 Flash | 29/31 | 93/101 | 1.70 s |
 
-The table predates prompt tuning. Asking for all applicable ranking dimensions and removing redundant overview citations improved the live dev rerun to 31/31. The wider benchmark was not repeated.
+The table predates prompt tuning. Asking for all applicable ranking dimensions and removing redundant overview citations improved the live dev rerun to 31/31. The wider rerun passed 98/101 with a 1.94 s median. Single runs vary.
 
-Hybrid reduced latency and estimated spend but lost five scored cases versus 3.7. Product scores tied. Help accuracy fell from 55/57 to 50/57. A plausible mistake can pass validation without escalation. See [measurements and failures](benchmarks/README.md).
+In the initial run, hybrid reduced latency and estimated spend but lost five scored cases versus 3.7. Product scores tied. Help accuracy fell from 55/57 to 50/57. A plausible mistake can pass validation without escalation. See [measurements and failures](benchmarks/README.md).
 
 ## Where it breaks
 

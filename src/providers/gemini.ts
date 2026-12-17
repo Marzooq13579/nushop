@@ -55,6 +55,8 @@ export function buildHelpRetriever(env: NodeJS.ProcessEnv) {
     file: '.cache/help-embeddings.json',
     async embed(contents, query, abortSignal) {
       const options = auth(env);
+      // Cached document vectors can make a query the first authenticated request.
+      const cold = !client;
       client ??= new GoogleGenAI({
         ...options,
         ...(options.vertexai ? { location: env.HELP_EMBEDDING_LOCATION || options.location } : {}),
@@ -66,7 +68,7 @@ export function buildHelpRetriever(env: NodeJS.ProcessEnv) {
         contents,
         config: {
           abortSignal,
-          httpOptions: { timeout: query ? 7000 : 20000 },
+          httpOptions: { timeout: query && !cold ? 7000 : 20000 },
           outputDimensionality: dimensions,
           taskType: query ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT',
         },

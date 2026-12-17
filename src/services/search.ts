@@ -231,7 +231,12 @@ function present(row: Row, index: Catalog) {
     recovered: Object.fromEntries(index.inferred.get(p) ?? []),
   };
 }
-export function search(input: Query, index: Catalog = catalog, limit?: number | 'products') {
+export function search(
+  input: Query,
+  index: Catalog = catalog,
+  limit?: number | 'products',
+  maxResults = 3,
+) {
   const query = resolveCategories(input, index);
   const title =
     query.hard.length > 0 &&
@@ -241,7 +246,7 @@ export function search(input: Query, index: Catalog = catalog, limit?: number | 
       ? clean(query.hard[0].terms[0])
       : null;
   const products = title ? (index.titles.get(title) ?? []) : index.products;
-  limit ??= title && query.hard.length === 1 ? Infinity : 3;
+  limit ??= title && query.hard.length === 1 ? Infinity : maxResults;
   const empty = { query, results: [], alternatives: [], total: 0 };
   if (query.reference || query.unresolved.length)
     return {
@@ -275,6 +280,7 @@ export function search(input: Query, index: Catalog = catalog, limit?: number | 
       return {
         ...empty,
         status,
+        field: clause.field,
         message: 'Cannot reliably verify ' + clause.field + ' with those values or units.',
       };
   }
@@ -377,7 +383,7 @@ export function search(input: Query, index: Catalog = catalog, limit?: number | 
           const rank = (field: string) => (order.includes(field) ? order.indexOf(field) : 3);
           return rank(a.change.field) - rank(b.change.field) || compare(a.hit, b.hit);
         })
-        .slice(0, 3)
+        .slice(0, maxResults)
         .map(({ hit, change }) => ({
           ...card(hit),
           matchingSkus: [],

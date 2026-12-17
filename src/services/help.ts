@@ -76,6 +76,7 @@ export function answerHelp(message: string, selection?: Support, index = section
   const contact = Array.from(index.values()).find((s) => s.url.endsWith('/contact'));
   const abstain = {
     status: 'abstained',
+    contact: contact?.url,
     message:
       'I cannot verify that from the current help articles.' +
       (contact ? ' [Contact support](' + contact.url + ')' : ''),

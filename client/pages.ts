@@ -1,5 +1,4 @@
-export function productPage<T>(products: T[], page: number, all = false) {
-  const size = 3;
+export function productPage<T>(products: T[], page: number, all = false, size = 3) {
   const count = products.length;
   const pages = Math.ceil(count / size);
   const start = all ? 0 : page * size;

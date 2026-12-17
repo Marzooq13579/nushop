@@ -1,0 +1,6 @@
+persona: warm_helpful # warm_helpful | brisk_minimal
+language: en # en | hi | hinglish
+verbosity: normal # terse | normal | detailed
+max_results: 3 # 1 to 100 per page
+currency: INR # catalog currency
+show_reasoning: true

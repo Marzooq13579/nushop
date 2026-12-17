@@ -4,7 +4,9 @@
 
 ## Hybrid results
 
-After prompt tuning, a fresh live dev run passed 31/31 with unchanged checks. The shopper scores and cost estimates below predate tuning.
+The latest live run passed 31/31 dev checks and 98/101 scored shopper checks (43/44 product and 55/57 help). All 28 local checks passed. Another 34 subjective messages were unscored. Nine of 205 calls used Flash. Median latency was 1.94 s and p95 was 4.70 s. Estimated shopper cost was $0.206. There were no provider errors. The model asked for clarification on a Hinglish exclusion, abstained on a human-support request and answered an unsupported Bitcoin question.
+
+## Earlier hybrid run before prompt tuning
 
 One live run passed 29/31 dev checks (misses on wedding discovery and cash on delivery), 43/44 scored product cases and 50/57 help cases. The shopper run also passed 28/28 local checks and left 34 subjective cases for review. There were 8 fallback calls among 202 calls, zero provider errors, 1.70 s median and 5.14 s p95 for model-backed messages. Estimated spend was $0.196 for the shopper run, using $0.75/$3.75 per million input/output tokens for 3.8 and the Lite rates below.
 

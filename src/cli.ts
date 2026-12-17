@@ -1,4 +1,4 @@
-import { search } from './services/search.ts';
+import { respond } from './services/response.ts';
 import { createInterface } from 'node:readline';
 import { extract, helpRetriever } from './providers/gemini.ts';
 import { parseQuery } from './services/query.ts';
@@ -16,7 +16,16 @@ for await (const line of lines) {
   try {
     const parsed = await parseQuery({ message, previous }, extract);
     if (line.trim().startsWith('chain:')) previous = parsed;
-    console.log(JSON.stringify(parseOnly ? parsed : search(parsed)));
+    if (parseOnly) console.log(JSON.stringify(parsed));
+    else {
+      const reply = respond(parsed);
+      console.log(
+        JSON.stringify({
+          ...reply,
+          query: reply.settings.show_reasoning ? reply.query : undefined,
+        }),
+      );
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Parsing failed');
     process.exitCode = 1;
