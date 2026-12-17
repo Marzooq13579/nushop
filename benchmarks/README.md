@@ -4,7 +4,9 @@
 
 ## Hybrid results
 
-The latest live run passed 31/31 dev checks and 98/101 scored shopper checks (43/44 product and 55/57 help). All 28 local checks passed. Another 34 subjective messages were unscored. Nine of 205 calls used Flash. Median latency was 1.94 s and p95 was 4.70 s. Estimated shopper cost was $0.206. There were no provider errors. The model asked for clarification on a Hinglish exclusion, abstained on a human-support request and answered an unsupported Bitcoin question.
+After the latest shopper-feedback fixes, the dev run passed 28/31 on the first attempt. All three provider errors passed on sequential retry, replaying both chains. The wider suite was not rerun after these changes.
+
+The earlier tuned hybrid passed 31/31 dev checks and 98/101 scored shopper checks (43/44 product and 55/57 help). All 28 local checks passed. Another 34 subjective messages were unscored. Nine of 205 calls used Flash. Median latency was 1.94 s and p95 was 4.70 s. Estimated shopper cost was $0.206. There were no provider errors. The model asked for clarification on a Hinglish exclusion, abstained on a human-support request and answered an unsupported Bitcoin question.
 
 ## Earlier hybrid run before prompt tuning
 

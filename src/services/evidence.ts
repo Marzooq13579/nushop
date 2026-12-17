@@ -4,7 +4,26 @@ import type { Clause, Query } from '../schemas/query.ts';
 
 const tokens = (s: string): string[] =>
   clean(s).match(/\d+(?:[.,]\d+)*|[\p{L}\p{M}]+(?:['’][\p{L}]+)*|[<>]=?|[₹$€£≤≥+−-]/gu) ?? [];
-const currency = /^(₹|rs|inr|rupees?)$/;
+const currency = /^(₹|rs|inr|rupees?|rupaye|rupay|rupaiye|रुपये|रुपए)$/;
+// A postposed comparison belongs to the amount immediately before it.
+// The model may quote only the number or include a trailing postposition.
+function priceSuffixBound(words: string[], stop: number) {
+  const start = stop + Number(currency.test(words[stop]));
+  const phrase = words.slice(start, start + 3).join(' ');
+  const match = phrase.match(
+    /^(se kam|se zyada|tak|or less|or more|से कम)(?: (?:mein|में))?(?= |$)/,
+  );
+  if (!match) return;
+  const op =
+    match[1] === 'tak' || match[1] === 'or less'
+      ? 'lte'
+      : match[1] === 'or more'
+        ? 'gte'
+        : match[1] === 'se zyada'
+          ? 'gt'
+          : 'lt';
+  return { op, end: start + match[0].split(' ').length } as const;
+}
 const numeric = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/;
 const negation = /^(not|no|without|except|exclude|excluding|nothing)$/;
 const connectors = new Set(
@@ -158,6 +177,8 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
           c.unit = 'INR';
         const prefix = words.slice(Math.max(0, left - 4), left).join(' ');
         const bound = bounds.find(([, pattern]) => pattern.test(prefix));
+        const suffix =
+          f === 'price' && !bound && !scale ? priceSuffixBound(words, stop) : undefined;
         if (range) {
           const endpoints = quote.flatMap((w, j) => (numeric.test(w) ? [pos + j] : []));
           if (endpoints.length !== 2) flag(c.quote);
@@ -166,23 +187,9 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
           ranges.set(pos, seen);
           for (let k = pos; k < end; k++) if (!numeric.test(words[k])) used.add(k);
           c.op = at === endpoints[0] ? 'gte' : 'lte';
-        } else if (
-          f === 'price' &&
-          !bound &&
-          left === pos &&
-          end > stop &&
-          /^(se kam|se zyada|tak|or less|or more|से कम)$/.test(words.slice(stop, end).join(' '))
-        ) {
-          const suffix = words.slice(stop, end).join(' ');
-          c.op =
-            suffix === 'tak' || suffix === 'or less'
-              ? 'lte'
-              : suffix === 'or more'
-                ? 'gte'
-                : suffix === 'se zyada'
-                  ? 'gt'
-                  : 'lt';
-          mark(stop, end);
+        } else if (suffix) {
+          c.op = suffix.op;
+          mark(stop, suffix.end);
         } else if (bound) {
           const count = prefix.match(bound[1])![0].split(' ').length;
           if (f !== 'price' && !quote.includes(f)) flag(t);
@@ -303,10 +310,15 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
       clean(message).includes(clean(part)) && locate(tokens(part), 0, words.length, true) >= 0,
   );
   for (const part of framing ?? []) claim(part, true);
+  // The model can omit conversational particles from framing. A catalog
+  // field or value with the same spelling still needs explicit coverage.
+  const isConnector = (word: string) =>
+    connectors.has(word) ||
+    (/^(mujhe|mein|chahiye|मुझे|में|चाहिए)$/u.test(word) && !protectedWord(word));
   // Recover a single unclaimed catalog noun. Never guess between categories
   // or reinterpret an omitted negation, alternative, brand or attribute.
   if (!q.hard.some((c) => c.field === 'category') && !flags.size) {
-    const rest = words.flatMap((w, i) => (!used.has(i) && !connectors.has(w) ? [i] : []));
+    const rest = words.flatMap((w, i) => (!used.has(i) && !isConnector(w) ? [i] : []));
     const term = rest.map((i) => words[i]).join(' ');
     if (
       rest.length &&
@@ -327,7 +339,7 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
       (!owners.has(i - 1) || owners.get(i - 1) !== owners.get(i + 1))
     )
       flag('linked alternatives');
-    if (!used.has(i) && !connectors.has(w)) flag(w);
+    if (!used.has(i) && !isConnector(w)) flag(w);
   }
   return { ...q, framing, unresolved: [...flags] };
 }
