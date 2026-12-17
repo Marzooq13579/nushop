@@ -1,0 +1,421 @@
+import { productPage, previousSearch } from './pages.ts';
+import React, { useState, useRef, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import './app.css';
+
+const prompts = [
+  ['shirt', 'Find a shirt', 'Navy shirt in L under ₹1500'],
+  ['trousers', 'Compare prices', 'Cheapest formal trousers in 32'],
+  ['return', 'Check exchanges', "If the size doesn't fit can I exchange it?"],
+  ['truck', 'Ask about delivery', 'Do you ship to Nepal?'],
+];
+const paths = {
+  shirt: 'M8 3 3 6 1 11l4 2 1-2v10h12V11l1 2 4-2-2-5-5-3c-1 4-7 4-8 0Z',
+  trousers: 'M6 3h12l2 18h-6L12 9 10 21H4L6 3Zm0 3h12',
+  return: 'M4 9h11a6 6 0 0 1 0 12h-5M9 4 4 9l5 5',
+  truck:
+    'M3 17V5h12v12H9m6-9h4l3 5v4h-2m-5 0h1M9 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm11 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  bag: 'M4 7h16l1 14H3L4 7Zm4 3V6a4 4 0 0 1 8 0v4',
+  send: 'M12 20V4M5 11l7-7 7 7',
+  clear: 'M4 11a8 8 0 1 1 2 7M4 5v6h6',
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+};
+function Icon({ name }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}
+const op = { anyOf: '=', noneOf: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥' };
+function Chips({ data }) {
+  const q = data.query;
+  const chips =
+    q.intent === 'help'
+      ? ['route = help_centre', ...new Set((data.citations || []).map((c) => 'topic = ' + c.title))]
+      : q.intent !== 'product_search'
+        ? ['route = ' + q.intent]
+        : [
+            ...q.hard.map((c) =>
+              [c.field, op[c.op], c.terms.join(' or '), c.unit].filter(Boolean).join(' '),
+            ),
+            ...(!q.hard.some((c) => c.field === 'stock') ? ['stock > 0'] : []),
+            ...q.preferences.map((p) => 'prefer = ' + p),
+            ...(q.sort === 'relevance' ? [] : ['sort = ' + q.sort]),
+          ];
+  return (
+    <>
+      <h3>Understood as</h3>
+      <div className={'chips ' + data.status}>
+        {chips.map((x, i) => (
+          <code key={i}>{x}</code>
+        ))}
+      </div>
+    </>
+  );
+}
+function Offer({ item: v }) {
+  const matches = new Set(v.matchingSkus ?? [v.sku]);
+
+  const [open, setOpen] = useState(false);
+  const [product, setProduct] = useState(null);
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  async function toggle() {
+    setOpen(!open);
+    if (open || product || loading) return;
+    setLoading(true);
+    setError(false);
+    try {
+      const response = await fetch(
+        '/api/v1/product?' + new URLSearchParams({ id: v.productId, sku: v.sku }),
+      );
+      if (!response.ok) throw Error();
+      setProduct(await response.json());
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+  const facts = { ...v.options };
+  for (const k of ['color', 'size', 'waist', 'inseam', 'material'])
+    if (v[k] != null && !Object.keys(facts).some((s) => s.toLowerCase() === k)) facts[k] = v[k];
+  return (
+    <article className="offer">
+      <button className="offerButton" aria-expanded={open} onClick={toggle}>
+        <div className="thumb">
+          <Icon
+            name={
+              /trouser/i.test(v.category) ? 'trousers' : /shirt/i.test(v.category) ? 'shirt' : 'bag'
+            }
+          />
+        </div>
+        <div>
+          <b>{v.title}</b>
+          <div className="facts">
+            {Object.entries(facts)
+              .filter(([, val]) => val != null)
+              .map(([k, val]) => (/colou?r|material/i.test(k) ? '' : k + ' ') + val)
+              .join(' · ')}
+          </div>
+          <strong>₹{v.price.toLocaleString('en-IN')}</strong> <small>{v.stock} in stock</small>
+          <div className="sku">{v.sku}</div>
+          {v.relaxed ? (
+            <div className="closeLabel">
+              <b>Close match</b> · {v.reason}
+            </div>
+          ) : (
+            <div className="matchCount">
+              Exact match · {matches.size} matching {matches.size === 1 ? 'variant' : 'variants'}
+            </div>
+          )}
+          <span className="more">{open ? 'Hide details −' : 'Details & all variants +'}</span>
+        </div>
+      </button>
+      {open && (
+        <div className="variants">
+          {error ? (
+            <p role="alert">Could not load details. Close and reopen to retry.</p>
+          ) : !product ? (
+            <p>Loading variants…</p>
+          ) : (
+            <>
+              <h3>
+                {product.brand} · {product.product_id}
+              </h3>
+              <div className="facts">
+                {Object.entries(product.attributes)
+                  .filter(([, val]) => val != null)
+                  .map(([key, val]) => key.replaceAll('_', ' ') + ': ' + String(val))
+                  .join(' · ')}
+              </div>
+              <b>All variants of this product</b>
+              {product.variants
+                .toSorted((a, b) => Number(matches.has(b.sku)) - Number(matches.has(a.sku)))
+                .map((row) => (
+                  <div className="variant" key={row.sku}>
+                    <div>
+                      <div className={matches.has(row.sku) ? 'available' : 'other'}>
+                        {!row.stock
+                          ? 'Unavailable'
+                          : matches.has(row.sku)
+                            ? 'Exact match'
+                            : Object.hasOwn(v.closeVariants ?? {}, row.sku)
+                              ? 'Close match · ' + v.closeVariants[row.sku].reason
+                              : 'Doesn’t match your filters'}
+                      </div>
+                      {Object.entries(row.options)
+                        .map(([k, x]) => k + ' ' + x)
+                        .join(' · ')}
+                      <div className="sku">
+                        {row.sku}
+                        {row.sku === v.sku ? ' · Featured' : ''}
+                      </div>
+                    </div>
+                    <div>
+                      ₹{row.price.toLocaleString('en-IN')}
+                      <div className={row.stock ? 'available' : 'sold'}>
+                        {row.stock ? row.stock + ' in stock' : 'Out of stock'}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+            </>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+function Text({ text }) {
+  return text.split('**').map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s));
+}
+function Answer({ data }) {
+  const { message, status, results, citations } = data;
+  if (status === 'answered')
+    return citations.map((c, i) => (
+      <section key={c.url}>
+        <p>
+          <Text text={message.split('\n')[i].replace(/ \[.*\]\(https:.*\)$/, '')} />
+        </p>
+        <aside className="source">
+          <h3>Answered from</h3>
+          <b>{c.title}</b>
+          {c.section !== c.title && <div>Section: {c.section}</div>}
+          <a href={c.url} target="_blank" rel="noreferrer">
+            {c.url.replace('https://', '')} ↗
+          </a>
+          <div className="sku">
+            {c.id} · v{c.version}
+            {c.updated ? ' · updated ' + c.updated : ''}
+          </div>
+        </aside>
+      </section>
+    ));
+  if (status === 'abstained') {
+    const [body, url] = message.split(' [Contact support](');
+    return (
+      <aside>
+        <h3>Nothing found in help centre</h3>
+        {body}
+        {url && (
+          <a href={url.slice(0, -1)} target="_blank" rel="noreferrer">
+            Contact support ↗
+          </a>
+        )}
+      </aside>
+    );
+  }
+  if (status === 'empty')
+    return (
+      <>
+        <aside className="notice">
+          <b>No exact match.</b> No in-stock item meets every requirement.
+        </aside>
+        {data.alternatives?.length > 0 && (
+          <section className="suggestions">
+            <h3>Close matches</h3>
+            <p>Each option changes just one requirement.</p>
+            {data.alternatives.map((item) => (
+              <Offer key={JSON.stringify([item.productId, item.sku])} item={item} />
+            ))}
+          </section>
+        )}
+      </>
+    );
+  if (!results.length) return <aside className="notice">{message}</aside>;
+  return <Products data={data} />;
+}
+function Products({ data }) {
+  const [page, setPage] = useState(0);
+  const [all, setAll] = useState(false);
+  const top = useRef(null);
+  const { size, count, pages, start, end, items } = productPage(data.results, page, all);
+  function go(next, showAll = false) {
+    setPage(next);
+    setAll(showAll);
+    requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'start' }));
+  }
+  return (
+    <div ref={top} className="products">
+      <p aria-live="polite">
+        <b>
+          {count} {count === 1 ? 'product' : 'products'}
+        </b>{' '}
+        · {data.total} matching {data.total === 1 ? 'variant' : 'variants'} in stock
+      </p>
+      {count > size && (
+        <div className="range">
+          Showing {start + 1}–{end} of {count}
+          <button onClick={() => go(0, !all)}>{all ? 'Show pages' : 'Show all results'}</button>
+        </div>
+      )}
+      {items.map((item) => (
+        <Offer key={item.productId} item={item} />
+      ))}
+      {!all && pages > 1 && (
+        <nav aria-label="Product pages">
+          <button disabled={page === 0} onClick={() => go(page - 1)}>
+            ← Previous
+          </button>
+          <label>
+            Page{' '}
+            <select
+              aria-label="Page number"
+              value={page}
+              onChange={(e) => go(Number(e.target.value))}
+            >
+              {Array.from({ length: pages }, (_, i) => (
+                <option key={i} value={i}>
+                  {i + 1}
+                </option>
+              ))}
+            </select>{' '}
+            of {pages}
+          </label>
+          <button disabled={page === pages - 1} onClick={() => go(page + 1)}>
+            Next →
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+}
+function App() {
+  const [turns, setTurns] = useState([]),
+    [draft, setDraft] = useState(''),
+    [pending, setPending] = useState(false);
+  const input = useRef(),
+    feed = useRef();
+  useEffect(() => {
+    feed.current.lastElementChild?.scrollIntoView({ block: 'start' });
+  }, [turns, pending]);
+  function edit(text) {
+    setDraft(text);
+    input.current.focus();
+  }
+  async function submit(text) {
+    const message = text.trim();
+    if (!message || pending) return;
+    setPending(true);
+    setDraft('');
+    const list = [...turns, { message }];
+    setTurns(list);
+    let reply;
+    try {
+      const response = await fetch('/api/v1/query/search?view=products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, previous: previousSearch(turns) }),
+      });
+      const data = await response.json();
+      reply = response.ok ? { data } : { error: data.error || 'Request failed.' };
+    } catch {
+      reply = {
+        error:
+          'Connection lost. Run npm start in the nushop folder and use the tab it opens. Keep the terminal open.',
+      };
+    }
+    setTurns([...turns, { message, ...reply }]);
+    setPending(false);
+  }
+  return (
+    <main>
+      <header>
+        <span />
+        NuShop <i>—</i> Shopping assistant
+        {turns.length > 0 && (
+          <button
+            disabled={pending}
+            onClick={() => {
+              setTurns([]);
+              edit('');
+            }}
+          >
+            <Icon name="clear" />
+            Clear
+          </button>
+        )}
+      </header>
+      <div className="feed" ref={feed} role="log" aria-live="polite">
+        {!turns.length && (
+          <div className="intro">
+            <div className="logo">
+              <Icon name="bag" />
+            </div>
+            <h1>What are you looking for?</h1>
+            <p>Search for clothing or ask about a store policy.</p>
+            <h3>Try a question</h3>
+            {prompts.map(([icon, title, text]) => (
+              <button key={title} onClick={() => submit(text)}>
+                <Icon name={icon} />
+                <div>
+                  <b>{title}</b>
+                  {text}
+                </div>
+                <Icon name="arrow" />
+              </button>
+            ))}
+          </div>
+        )}
+        {turns.map(({ message, data, error }, i) => (
+          <div className="turn" key={i}>
+            <div className="bubble">{message}</div>
+            {data ? (
+              <>
+                <Chips data={data} />
+                <Answer data={data} />
+              </>
+            ) : error ? (
+              <aside className="notice">{error}</aside>
+            ) : (
+              <p role="status">Checking your request…</p>
+            )}
+            {(data || error) && (
+              <footer>
+                <button onClick={() => edit(message)}>Edit question</button>
+                {data && (
+                  <details>
+                    <summary>View JSON</summary>
+                    <pre>{JSON.stringify(data, null, 2)}</pre>
+                  </details>
+                )}
+              </footer>
+            )}
+          </div>
+        ))}
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(draft);
+        }}
+      >
+        <div>
+          <input
+            ref={input}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            aria-label="Ask NuShop"
+            placeholder="Ask NuShop a question…"
+            maxLength={2000}
+          />
+          <button disabled={!draft.trim() || pending} aria-label="Send question">
+            <Icon name="send" />
+          </button>
+        </div>
+        <label>Refine by colour, size or budget. Clear starts a new search.</label>
+      </form>
+    </main>
+  );
+}
+createRoot(document.getElementById('root')).render(<App />);
