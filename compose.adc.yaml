@@ -1,0 +1,14 @@
+services:
+  nushop:
+    # On native Linux the ADC bind mount keeps its host owner and permissions.
+    user: "${NUSHOP_ADC_USER:-node}"
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google-adc.json
+      GEMINI_API_KEY: ""
+    volumes:
+      - type: bind
+        source: ${NUSHOP_ADC_FILE:?Set NUSHOP_ADC_FILE to your local ADC file}
+        target: /run/secrets/google-adc.json
+        read_only: true
+        bind:
+          create_host_path: false

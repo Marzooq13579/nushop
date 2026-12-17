@@ -6,7 +6,7 @@ import { catalog } from './catalog/index.ts';
 void helpRetriever.warm();
 console.info('Catalog', catalog.stats);
 const app = createApp(extract);
-const host = '127.0.0.1';
+const host = process.env.NUSHOP_HOST || '127.0.0.1';
 const preferred = Number(process.env.PORT || 3000);
 
 function listen(port: number) {

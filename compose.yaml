@@ -1,0 +1,17 @@
+services:
+  nushop:
+    image: nushop:local
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-gemini-3.8-flash}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-global}
+      HELP_RETRIEVAL_MODE: ${HELP_RETRIEVAL_MODE:-auto}
+      HELP_EMBEDDING_LOCATION: ${HELP_EMBEDDING_LOCATION:-}
+    volumes:
+      - ./assistant_config.yaml:/app/assistant_config.yaml:ro
+      - ./data:/app/data:ro

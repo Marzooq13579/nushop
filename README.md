@@ -1,133 +1,138 @@
 # NuShop
 
-A clothing assistant with optional follow-up searches using Node.js 24, TypeScript, Express and Gemini. Each request produces JSON. Catalog rows and seller descriptions stay local. Gemini receives the question, up to 80 field names and 64 leaf category labels, and prior search filters when present. For help requests it also receives current policy sections. Keep this project private.
+A clothing search and help assistant built with Node.js 24, TypeScript, Express 5, React and Gemini. Ask for a product, refine the filters, or ask about a store policy. Every exact offer must satisfy all mandatory filters on **one in-stock variant**. Help answers quote current articles and link to their sources.
 
-## Architecture
+## Start here
 
-```mermaid
-flowchart TD
-    UI[React] --> API[Express API]
-    API --> Q[Query service]
-    CLI[Node CLI] --> Q
-    Q -->|Exact title| S[Variant search]
-    Q -->|Natural language| G[Gemini 3.5 Flash-Lite]
-    G --> V{Validate plan and evidence}
-    V -->|One correction| F[Gemini 3.8 Flash]
-    F -->|Corrected plan| V
-    V -->|Product filters| S
-    C[(In-memory catalog)] --> S
-    V -->|Help intent| H[Retrieve policy sections]
-    D[(Current help documents)] --> H
-    H --> E[Gemini selects quotes]
-    E --> A[Verify sources and quotes]
-    S --> R[Ranked products or alternatives]
-    A -.->|Invalid quote, if budget remains| F
-    F -.->|Recheck corrected quotes| A
-    A --> B[Cited answer or abstention]
-    V -->|Unresolved request| X[Ask for clarification]
-    R --> P[Response formatter]
-    B --> P
-    X --> P
-    Y[assistant_config.yaml] --> P
+Run commands in the extracted `nushop` directory beside `package.json`. Choose Docker or Node. The catalog and help files ship with the project. No database is required.
+
+### Docker launchers
+
+Install and start Docker Desktop with Linux containers or Docker Engine with Compose v2 supporting `up --wait`. No host Node installation is required.
+
+**macOS and Linux** use Bash and curl. Run this from the project directory.
+
+```bash
+bash start.sh
 ```
 
-- **Startup** loads the catalog and current help articles into memory. The catalog supplies field names, options and units. Larger help collections can use keyword and embedding retrieval.
-- **Interpretation** combines the shopper message with optional prior filters. Zod validates the response shape. Evidence checks catch missed constraints or invalid quotes. Both paths share a budget of one fallback call per message.
-- **Search** checks every hard filter, price and stock against the same variant. Preferences affect ranking. The API groups matches by product for React, which paginates locally. If nothing qualifies, alternatives explain which filter changed.
-- **Help** returns verified passages with citations. Missing evidence leads to abstention.
+**Windows** uses PowerShell 5.1 or newer.
 
-## Assistant configuration
+```powershell
+./start.ps1
+```
 
-Edit [assistant_config.yaml](assistant_config.yaml) and restart the server. The CLI reloads the file on each invocation. Invalid fields and unsupported values fail at startup.
+Both launchers create a missing `.env` from the example, preserve existing settings, build the image, wait for health, check the React assets and open the URL when a desktop is available. The default is http://127.0.0.1:3000. Auto mode prefers a configured Gemini key, then a Google Cloud project with ADC. With neither configured it starts a **local demo**. Try the exact title `Loom & Co Sequin Maxi Dress`. Natural-language interpretation and help require [Gemini access](#gemini-access).
 
-| Setting | Default | Options and effect |
+| Task | macOS / Linux | Windows PowerShell |
 |---|---|---|
-| `persona` | `warm_helpful` | Use `brisk_minimal` to skip conversational introductions. |
-| `language` | `en` | `hi` for Hindi or `hinglish` for Romanized Hindi and English. |
-| `verbosity` | `normal` | `terse` gives the outcome. `detailed` adds context or guidance. |
-| `max_results` | 3 | 1 to 100 offers for regular searches, or products per UI page. Exact-title lookups retain all available variants. |
-| `currency` | `INR` | The catalog contains rupee prices. Other currencies are rejected to prevent mislabeling. |
-| `show_reasoning` | true | Set to false to hide filter chips, the JSON inspector and CLI query metadata. The API retains the parsed plan for follow-ups. |
+| Use existing Google ADC | `bash start.sh --auth adc --project YOUR_PROJECT_ID` | `./start.ps1 -Auth ADC -Project YOUR_PROJECT_ID` |
+| Use API key in `.env` | `bash start.sh --auth key` | `./start.ps1 -Auth Key` |
+| Local demo on another port | `bash start.sh --auth local --port 3100` | `./start.ps1 -Auth Local -Port 3100` |
+| Validate settings without starting | `bash start.sh --check` | `./start.ps1 -Check` |
+| Skip browser launch | `bash start.sh --no-open` | `./start.ps1 -NoOpen` |
+| Stop and remove container | `bash start.sh --stop` | `./start.ps1 -Stop` |
 
-Templates format the assistant's summaries without additional model calls. Product names, catalog values, quoted policy text and citations retain their original wording. Interface controls and technical details remain in English. Presentation settings never enter Gemini prompts or change variant eligibility or ranking.
+For a nonstandard ADC path add `--adc-file "/path/to/application_default_credentials.json"` or `-AdcFile` in PowerShell. The credential file is mounted read-only. On native Linux run the script as your ordinary Docker-enabled user so the container can read your private ADC file. Use `docker compose logs nushop` for diagnostics. The launch check verifies the server and UI assets. Test a live shopper message separately to confirm model access.
 
-## Quick start
+### Native install and evaluation
 
-From the extracted directory containing package.json, run these commands with Node 24 and npm. The offline checks require no credentials. Installation requires npm registry access or a populated cache.
+Install Node.js 24 and npm. These commands run without model credentials after installing dependencies.
 
 ```sh
 npm ci
+npm run ask -- "Loom & Co Sequin Maxi Dress"
 npm run eval
 npm test
 npm run lint:check
 ```
 
-For live requests copy `.env.example` to `.env` (PowerShell `Copy-Item .env.example .env`, macOS/Linux `cp .env.example .env`). Choose one authentication method.
-
-- For the Gemini Developer API set `GEMINI_API_KEY`. A nonblank key takes priority.
-- For Vertex AI leave that key empty, unset `GOOGLE_API_KEY`, set `GOOGLE_CLOUD_PROJECT` to a project with model access and run `gcloud auth application-default login` if needed. The default location is global.
-
-Use your own credentials. Never commit .env. Calls can incur charges. Defaults are `GEMINI_MODEL=gemini-3.5-flash-lite` (Minimal) and `GEMINI_FALLBACK_MODEL=gemini-3.8-flash` (Low). Search normally needs one extraction request. Help adds evidence selection. One extra Flash call per message can correct malformed output, missed terms in a confident plan or invalid policy evidence. Genuine ambiguity, explicit abstentions and service outages do not trigger escalation. Requests have a 30-second timeout within a 60-second overall deadline.
+The exact title returns ten in-stock variants across three products in the bundled catalog. For natural language, configure access below, then run either the CLI or the web app.
 
 ```sh
 npm run ask -- "navy shirt in L under 1500"
-npm run ask -- "cheapest formal trousers in 32"
+npm run parse -- "cheapest formal trousers in 32"
 npm run ask -- "is delivery free and can I exchange sizes?"
-npm run parse -- "cotton kurta size L"
-npm run catalog
 npm start
 ```
 
-For the bundled catalog the first request should return `empty`, total 0, with close matches listed separately. The second should return six matches starting at ₹1,550. The third should cite HC-001 and HC-014. Parse returns the verified plan alone. Catalog prints local ingestion statistics. Use `npm run lint` to format and type-check.
+`npm start` builds React and starts Express on loopback. Keep the terminal open. If port 3000 is busy, use the URL printed by the server. Stop with Ctrl+C. Use `npm run catalog` for ingestion statistics and `npm run lint` to format and type-check.
 
-The CLI also reads one message per stdin line. It skips comments and blank lines and strips the supplied chain prefix. Consecutive chain-prefixed messages share filters. A blank line resets them. On failure it writes a safe diagnostic to stderr and exits nonzero.
+### Gemini access
 
-## React shopping assistant
+Copy [.env.example](.env.example) to `.env` if missing. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on macOS/Linux. Keep credentials private. Live calls can incur charges.
 
-After setting up credentials, run `npm start` and keep the terminal open. The browser opens automatically at the printed URL. If the configured port is busy, the server picks an available port. Press Ctrl+C to stop. Set BROWSER=none to skip browser launch. Express serves the bundled React client and the API on the same port. Use a sample question or type one and press Enter. Edit question copies the original message into the input. View JSON shows the full API response. Clear resets the local conversation. A refinement can replace a field, change a bound, add exclusions or update sorting. Removing constraints needs clarification. A new garment query starts fresh. Exact product titles bypass Gemini and show all in-stock variants sharing that name. A recognized price bound after the exact title also works locally. Other questions use Gemini. Click a product card to inspect its own variants, including sold-out sizes, without another model call.
+- **Google Cloud ADC** — Leave `GEMINI_API_KEY` empty, unset `GOOGLE_API_KEY`, set `GOOGLE_CLOUD_PROJECT` to a project with model access and run `gcloud auth application-default login` on the host. The default location is `global`.
+- **Gemini Developer API** — Set `GEMINI_API_KEY` if your account supports both configured models. This path has stub coverage. Live evaluation used ADC.
 
-The UI follows the page 8 and 9 mockups. Product icons stand in for unavailable catalog photos. Empty searches can offer by default up to three separately labelled close matches, each missing one requirement. The browser keeps history only in memory. Credentials stay server-side. After editing client files, run `npm run build` and refresh.
+## Architecture
 
-## HTTP and execution
+```mermaid
+flowchart TD
+    UI["React"] --> API["Express controller"]
+    API --> Q["Validate input and check title"]
+    CLI["Node CLI"] --> Q
+    Q -->|Exact title| S["Filter and rank variants"]
+    Q -->|Natural language| G["Gemini 3.5 Flash-Lite"]
+    G --> V{"Validate extracted plan"}
+    V -->|Invalid or incomplete| F["Gemini 3.8 Flash"]
+    F -->|Corrected plan| V
+    V -->|Search| M["Resolve category and merge edits"]
+    M --> S
+    C[("In-memory catalog")] --> S
+    V -->|Help| H["Retrieve current sections"]
+    D[("Help articles")] --> H
+    H --> E["Flash-Lite selects evidence"]
+    E --> A{"Verify keys and quotes"}
+    A -->|Repairable error| F
+    F -->|Corrected evidence| A
+    A -->|Cite or abstain| R["Format response"]
+    V -->|Clarify or decline| R
+    S --> R
+    Y["assistant_config.yaml"] --> R
+    R --> O["JSON to CLI or browser"]
+```
 
-The server listens on 127.0.0.1 port 3000 by default. GET `/health` checks the process. POST `{"message":"cotton kurta size L"}` as application/json to `/api/v1/query/parse` or `/api/v1/query/search`. Invalid input returns 400, oversized JSON 413, malformed provider output 502 and unavailable credentials, timeouts or quota failures 503.
+1. **Startup** validates the catalog with Zod, discovers fields and units, indexes titles and recovers limited facts from unambiguous single-variant titles. Product descriptions stay local. To test another catalog, set `CATALOG_PATH` for Node or replace the mounted `data/catalog.json` and restart.
+2. **Interpretation** sends the message, bounded field and category hints and optional prior filters. The default primary uses Minimal thinking. A single shared correction budget allows one Low-thinking Flash call for malformed output, missed terms or invalid evidence. Explicit uncertainty and service outages do not trigger that repair.
+3. **Search** combines mandatory clauses with AND. Alternatives within a clause use OR. Preferences affect ranking. Only an empty exact set can produce separately labelled one-filter alternatives. React keeps the previous query in memory, groups results supplied by the API and pages locally. Refresh or Clear resets the conversation.
+4. **Help** sends all current sections for the small bundled corpus. Above 12,000 serialized characters, auto mode combines BM25 and cached document embeddings, using lexical retrieval during warmup or outages. Only verified sections can be cited. A valid quotation can still miss the question.
 
-The search response includes the interpreted query, status, exact total, by default up to three original variant offers for regular searches (all available variants for exact titles) and a message. Hard clauses combine with AND. Within a clause anyOf accepts alternatives and noneOf excludes them. Offers include original options and any facts recovered from the title. Only an empty search can populate alternatives. Each alternative names the relaxed field and explains the difference. Help responses include citations. Status distinguishes matched, empty, clarify, unsupported, answered, abstained and out_of_scope.
+## Code map
 
-To try a replacement catalog set `CATALOG_PATH` to a JSON file with the supplied nested structure and restart. Field names, values and units are discovered locally. The evaluation fixtures refer to the original data, so run the checks without an override.
-
-For grouped results, use POST `/api/v1/query/search?view=products`. The browser receives one card per product with its highest-ranked qualifying variant and all matching SKUs. Pages show three products by default. Changing pages or choosing Show all results reuses that response. The total counts matching variants. Send the last returned query as the optional previous field for supported refinements.
-
-Run `npm run eval:live` to exercise all 31 supplied messages through Express. This uses billable requests. Hybrid passed 31/31 in one live rerun after prompt tuning, up from 29/31. These development examples informed the prompts. Live results can vary.
-
-## Results and limits
-
-- The bundled data contains 155 products, 537 variants and 534 distinct SKU strings. 436 variants have positive stock. All 53 sparse products match the separate labels in eval/sparse.csv.
-- The offline grid passed 306/306 combinations of 17 color choices including an absent label, six sizes and three strict price ceilings (₹1,000, ₹1,500 and ₹2,500). 155 queries had zero matches. The independent raw-data check counted 445 qualifying occurrences across 260 distinct product/SKU pairs and 321 displayed offers across all top threes. It checks full membership, order, options, price, stock, totals and separation of exact results and one-constraint alternatives.
-- Scripted extraction passed 25 standalone examples, six individual chain turns and 20 additional checks. These inject plans and policy evidence at the provider boundary. They verify execution, not the model’s choice of evidence. The six turns exercise two contextual chains. The separate test suite has 74 tests covering the HTTP and CLI paths, failure handling, changed catalogs, help documents and both provider configurations.
-- The latest hybrid shopper run passed 43/44 product and 55/57 help checks. See [model performance](benchmarks/README.md) for the misses.
-
-See [model performance](benchmarks/README.md), [design decisions](DECISIONS.md). The live runs used Google Cloud ADC. The API-key path was tested with a stub.
-
-## Assignment coverage
-
-| Phase | Implementation and evidence |
+| Path | Responsibility |
 |---|---|
-| 0 · Inspect data | `npm run catalog` and the six examples in DECISIONS.md |
-| 1 · Understand | `npm run parse -- "cotton kurta size L"` prints the typed plan |
-| 2 · Search | Same-variant filtering, sparse title evidence, ranking and separate close matches |
-| 3 · Help | Current sections, source links, version and an abstention route. Relevance and coverage can still fail. |
-| 4 · Evaluation | `npm run eval` compares against an independent oracle. The live suite tests interpretation. |
-| 5 · Decisions | Assumptions, alternatives, limitations, priorities and AI use in DECISIONS.md |
+| `src/server.ts`, `app.ts`, `cli.ts` | Start HTTP, serve React, expose product details and run single or piped CLI requests. |
+| `src/routes/` and `src/controllers/` | Connect Express endpoints to the shared query and response services. |
+| `src/catalog/` and `src/schemas/` | Validate data and requests, normalize values, build in-memory indexes and report coverage. |
+| `src/prompts/` and `src/providers/` | Define extraction instructions, authenticate, call Gemini and enforce the correction budget. |
+| `src/services/` | Verify evidence, resolve categories, merge follow-ups, search, retrieve policies and format replies. |
+| `client/` | React conversation, product cards, details, citations, styling and pagination. |
+| `data/` | Original catalog, development messages and help centre Markdown. Keep private. |
+| `eval/` and `test/` | Independent catalog checks, scripted and live evaluations, regression and integration tests. |
+| `benchmarks/` | Model comparisons, timing, cost estimates and known misses. |
+| `vendor/` | Small compatibility adapter for Node's native DOMException. |
+| `start.sh`, `start.ps1`, `Dockerfile`, `compose*.yaml` | Bootstrap, build the non-root runtime and mount data, settings and optional ADC. |
 
-Six of eight bonuses are implemented, including configurable responses, follow-ups, seller-copy isolation, regression checks, the React UI and unrelated-message handling. Docker is omitted. Performance measurement is partial because token counts and latency were measured but cost was estimated.
+## API and settings
 
-## Help retrieval
+Send JSON such as `{"message":"cotton shirts"}`. To refine, send the last usable `query` object as `previous` alongside the new message.
 
-Set HELP_RETRIEVAL_MODE in .env and restart. The default auto sends all current sections to the evidence selector up to 12,000 serialized characters. Above that heuristic it uses hybrid retrieval. Force full, lexical or hybrid to compare. Product matching is unchanged.
+| Endpoint | Result |
+|---|---|
+| `GET /health` | Process readiness. Does not test Gemini credentials. |
+| `POST /api/v1/query/parse` | Verified interpretation only. |
+| `POST /api/v1/query/search` | Status, query, total, variant offers or cited help. |
+| `POST /api/v1/query/search?view=products` | All matching product cards and matching SKUs. Total counts variants. |
+| `GET /api/v1/product?id=…&sku=…` | All variants of the identified product, including sold-out options. |
 
-Hybrid embeds each current heading with its title and body using gemini-embedding-001 (768 dimensions) through the existing Google credentials. HELP_EMBEDDING_LOCATION optionally overrides the Cloud location. The server builds in the background and uses BM25 during warmup. The CLI waits for the index. A local .cache/help-embeddings.json stores document vectors by content and model hash across restarts. Changed sections are re-embedded. Queries are never cached. Hybrid adds one embedding request per routed help query and may incur Google charges. Failures trigger lexical fallback for 60 seconds.
+Edit [assistant_config.yaml](assistant_config.yaml) and restart. Set `persona` to `warm_helpful` or `brisk_minimal`, `language` to `en`, `hi` or `hinglish` and `verbosity` to `terse`, `normal` or `detailed`. `max_results` sets the regular offer limit and UI page size (1–100, default 3). Exact-title lookups retain all offers. Currency is INR. `show_reasoning: false` hides parsed filters and the JSON inspector while retaining API context. Policy quotes and catalog values keep their source wording. UI controls remain English.
 
-The top 12 BM25 and cosine results contribute reciprocal ranks (offset 60). Up to six sections go to the evidence selector. Only supplied keys and verified quotes can be used. Retrieval can miss exceptions or multi-part evidence. The limit counts sections, so very long individual sections still need splitting. Ranking scans memory linearly before sorting.
+## How to read the results
 
-Run node eval/retrieval.ts for offline BM25 or node --env-file-if-exists=.env eval/retrieval.ts --hybrid for a live comparison. The latter sends current help sections and test questions to Google and rejects fallback results. The 12-question sample measures candidate recall and complete evidence coverage, not final answer accuracy.
+- `npm run eval` checks 306 catalog combinations against an independent oracle, 53 sparse records, 25 scripted messages, six follow-up turns and 20 extras. Scripted plans isolate backend behavior from Gemini. Run on the original data.
+- `npm test` runs 74 automated tests. `npm run eval:live` sends 31 supplied messages through Express and Gemini. The latest recorded run passed 31/31. These examples informed prompt development.
+- The separate shopper benchmark passed 98/101 scored model cases. A Hinglish exclusion, a human-support request and an unsupported payment question failed. Results can vary. See [model measurements](benchmarks/README.md) and [engineering decisions](DECISIONS.md).
+- `node eval/retrieval.ts` checks lexical candidates. Add `--hybrid` after the script name and load credentials with `node --env-file-if-exists=.env eval/retrieval.ts --hybrid` for the optional live embedding check. Retrieval coverage measures evidence availability, not answer accuracy.
+
+For HTTP 503, check credentials, model access and quota. HTTP 502 indicates malformed model output. If Docker cannot connect, start the Linux engine and verify `docker info`. Native installation runs independently of Docker.

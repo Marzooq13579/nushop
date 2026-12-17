@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!.npmrc
+!vendor/
+!vendor/**
+!src/
+!src/**
+!client/
+!client/**
+!data/
+!data/**
+!assistant_config.yaml
