@@ -1,4 +1,4 @@
-import { refine } from './refine.ts';
+import { checkScope, refine } from './refine.ts';
 import { catalog } from '../catalog/index.ts';
 import { clean } from '../catalog/normalize.ts';
 import { resolveCategories } from './resolve.ts';
@@ -94,7 +94,7 @@ export async function parseQuery(
   const parsed = query.safeParse(result);
   if (!parsed.success) throw new QueryError(502, 'Unexpected Gemini response format.');
   const prior = request.data.previous;
-  const edit = parsed.data;
+  const edit = prior ? checkScope(message, parsed.data) : parsed.data;
   if (
     edit.followUp &&
     prior &&

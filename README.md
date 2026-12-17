@@ -202,7 +202,7 @@ Edit [assistant_config.yaml](assistant_config.yaml) and restart. Set `persona` t
 ## How to read the results
 
 - `npm run eval` checks 306 catalog combinations against an independent oracle, 53 sparse records, 25 scripted messages, six follow-up turns and 20 extras. Scripted plans isolate backend behavior from Gemini. Run on the original data.
-- `npm test` runs 79 automated tests. `npm run eval:live` sends 31 supplied messages through Express and Gemini. A prior run passed 31/31. The most recent prompt revision passed 28/31 on the first run. All three provider errors passed on a separate sequential retry with both chains replayed. These examples informed prompt development.
+- `npm test` runs 80 automated tests. `npm run eval:live` sends 31 supplied messages through Express and Gemini. A prior run passed 31/31. A subsequent run passed 28/31 on the first run. All three provider errors passed on a separate sequential retry with both chains replayed. These examples informed prompt development.
 - The separate shopper benchmark passed 98/101 scored model cases. A Hinglish exclusion, a human-support request and an unsupported payment question failed. Results can vary. See [model measurements](benchmarks/README.md) and [engineering decisions](DECISIONS.md).
 - `node eval/retrieval.ts` checks lexical candidates. Add `--hybrid` after the script name and load credentials with `node --env-file-if-exists=.env eval/retrieval.ts --hybrid` for the optional live embedding check. Retrieval coverage measures evidence availability, not answer accuracy.
 

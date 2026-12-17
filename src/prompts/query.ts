@@ -9,3 +9,9 @@ preferences are literal quotes for soft wishes including wedding, not too flashy
 - Interpret English, Hindi and Hinglish. Copy grouped numbers literally. Quote the entire price phrase including any trailing comparative. W followed by digits is waist and L followed by digits is inseam when paired. Preserve the letter in the quote, digits in terms. A standalone L is a size.
 - Greetings and conversational filler alone are out_of_scope. A short filter fragment after a search edits that search even if phrased as a question. Do not repeat its sort or old filters in the delta. Never carry over a previous search to a separate shopping goal.
 No explanations.`;
+
+export const conversationRules = `
+Previous contains search filters only. No product card is selected.
+- A new occasion or shopping goal that makes sense alone starts fresh, even without a garment noun. Set followUp=false and use only the new preferences and requirements.
+- With previous search filters, a size availability question ("is this available in XL?") refines that search. Set followUp=true, intent=product_search, reference=null, with only the size edit and conversational words in framing.
+- A request to change the search or filter the group ("show XL instead", "any of these in XL?") is a follow-up. Return only the requested edits, with conversational words in framing. Preserve explicit edits even when they mention an occasion. Never repeat inherited sort or filters.`;

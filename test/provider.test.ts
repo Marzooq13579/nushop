@@ -3,6 +3,43 @@ import assert from 'node:assert/strict';
 import { createExtractor } from '../src/providers/gemini.ts';
 import { parseQuery } from '../src/services/query.ts';
 import { plan, term } from './helpers.ts';
+import { conversationRules } from '../src/prompts/query.ts';
+import { search } from '../src/services/search.ts';
+
+test('only usable search context enables the conversation rules and only edits inherit filters', async () => {
+  const previous = plan(term('category', 'shirt'), term('color', 'white'));
+  const responses = [
+    plan(term('category', 'shirt')),
+    { ...plan(), followUp: true, preferences: ['wedding', 'not too flashy'] },
+    { ...plan(term('size', 'XL')), followUp: true, framing: ['is this available'] },
+    { ...plan(term('size', 'XL')), followUp: true, framing: ['instead'] },
+  ];
+  const extract = createExtractor({ GEMINI_API_KEY: 'fixture' }, () => async (request) => {
+    assert.equal(
+      String(request.config?.systemInstruction).includes(conversationRules),
+      responses.length !== 4,
+    );
+    return { text: JSON.stringify(responses.shift()) };
+  });
+  await parseQuery({ message: 'shirt' }, extract);
+  const ask = (message: string) => parseQuery({ message, previous }, extract);
+  const fresh = await ask('something for a wedding, not too flashy');
+  assert.deepEqual(fresh.hard, []);
+  assert.equal(search(fresh).total, 436);
+  const available = search(await ask('is this available in XL'));
+  assert.equal(available.total, 3);
+  assert.deepEqual(available.results.map((r) => r.sku).sort(), [
+    'LC-SH-WHI-XL-405',
+    'NE-SH-WHI-XL-531',
+    'SU-SH-WHI-XL-625',
+  ]);
+  const edit = await ask('show me XL instead');
+  assert.deepEqual(
+    edit.hard.map((c) => c.field),
+    ['category', 'color', 'size'],
+  );
+  assert.equal(search(edit).total, 3);
+});
 for (const vertex of [true, false]) {
   test('one Gemini request with ' + (vertex ? 'ADC' : 'API key'), async () => {
     const env = { GOOGLE_CLOUD_PROJECT: 'fixture', GEMINI_API_KEY: vertex ? '' : 'fake' };

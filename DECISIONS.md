@@ -11,13 +11,13 @@ The six opening examples define the boundary between interpretation and executio
 - **Wedding, nothing too flashy.** Ask the model for style preferences and rank against observed facts.
 - **Cotton kurta size L.** Once the fields are identified, equality checks suffice.
 - **White shirt, nothing expensive.** Favor cheaper eligible shirts without inventing a price ceiling.
-- **Is this available in XL?** Clarify which product the shopper means before claiming availability.
+- **Is this available in XL?** Without prior context, ask which item. With an active search, filter its results by size XL.
 
 I would ask the founder whether budgets include delivery and whether shoppers want near misses when size is the only mismatch. Today budgets apply to item price and alternatives explain one changed condition.
 
 ## 2. How it works
 
-The CLI and Express share one parser. A known title with an optional recognized price bound can bypass Gemini. Otherwise Gemini proposes a typed plan. Zod checks its shape. Local code verifies quotes, amounts, units and uncovered words, then merges explicit follow-up edits. A fresh description restates its own requirements. React sends the last usable plan, including an empty search, so a shopper can change one filter without a session database. Refreshing loses that context.
+The CLI and Express share one parser. A known title with an optional recognized price bound can bypass Gemini. Otherwise Gemini proposes a typed plan. Zod checks its shape. Local code verifies quotes, amounts, units and uncovered words, then merges explicit follow-up edits. A broad new occasion starts fresh. Size availability follow-ups retain prior filters and search across matching products. React sends the last usable plan, including an empty search, so a shopper can change one filter without a session database. Refreshing loses that context.
 
 Search filters variants, ranks survivors and groups them into product cards for the UI. Explicit sorting wins. Preference score, price and stable identifiers resolve ties. Only an empty exact set can expose separate alternatives. Local templates change tone and language without rewriting prices or policy quotations.
 
@@ -39,7 +39,7 @@ The compromise I am least comfortable with is that a plausible but irrelevant qu
 
 ## 5. Where it breaks and what to monitor
 
-The latest dev run passed 28/31 on the first attempt. Three provider errors passed on sequential retry with both chains replayed. Separately, a Hinglish price was correctly extracted but rejected locally. I updated suffix validation and clarified repeated filters and negative policy evidence. A later replay exposed missing conversational wording in the model output. The validator now tolerates common Hinglish particles unless protected by catalog evidence. All five messages passed in sequence. The wider benchmark predates these fixes.
+A full dev run passed 28/31 on the first attempt. Three provider errors passed on sequential retry with both chains replayed. Separately, a Hinglish price was correctly extracted but rejected locally. I updated suffix validation and clarified repeated filters and negative policy evidence. A later replay exposed missing conversational wording in the model output. The validator now tolerates common Hinglish particles unless protected by catalog evidence. All five messages passed in sequence. The wider benchmark predates these fixes.
 
 I avoid automatic typo correction because a guess can change a brand or size. Track wrong offers and unsupported claims separately from empty results and unnecessary clarifications. Audit missed exclusions by language. Measure first-attempt provider failures, repair rate, p95 latency and token usage independently of successful retries.
 

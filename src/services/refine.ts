@@ -21,6 +21,29 @@ function slot(c: Clause) {
           : 'equals';
   return JSON.stringify([c.field, side]);
 }
+
+// Browser context describes a search, never a selected product. Resolve only
+// unambiguous scope conflicts before inheriting anything from that search.
+export function checkScope(message: string, delta: Query): Query {
+  if (
+    !delta.followUp ||
+    delta.intent !== 'product_search' ||
+    delta.reference ||
+    delta.unresolved.length
+  )
+    return delta;
+  const text = message.trim().toLowerCase();
+  if (
+    !delta.hard.length &&
+    delta.preferences.length &&
+    !delta.sortQuote &&
+    /^(?:(?:i (?:want|need)|show me|find me)\s+)?something (?:suitable )?for\b/.test(text) &&
+    !/\b(?:these|those|same|instead|similar|them)\b/.test(text)
+  )
+    return { ...delta, followUp: false };
+  return delta;
+}
+
 export function refine(delta: Query, previous?: Query): Query {
   if (
     !delta.followUp ||

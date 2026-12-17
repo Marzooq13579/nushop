@@ -11,7 +11,7 @@ import { createRetriever } from '../services/retrieval.ts';
 import { answerHelp, helpDocuments } from '../services/help.ts';
 import { searchContext } from '../services/refine.ts';
 import { interpretation, supportSchema, type Extractor } from '../schemas/query.ts';
-import { systemPrompt } from '../prompts/query.ts';
+import { conversationRules, systemPrompt } from '../prompts/query.ts';
 
 type Transport = (params: GenerateContentParameters) => Promise<{ text?: string }>;
 function connect(options: GoogleGenAIOptions): Transport {
@@ -94,6 +94,7 @@ export function createExtractor(
     });
     const request = generate;
     const context = searchContext(previous);
+    const prompt = context ? instructions + conversationRules : instructions;
     const call = async (
       contents: string,
       systemInstruction: string,
@@ -125,7 +126,7 @@ export function createExtractor(
     let escalated = false;
     async function interpret(model: string) {
       try {
-        return interpretation.safeParse(await call(contents, instructions, schema, model)).data;
+        return interpretation.safeParse(await call(contents, prompt, schema, model)).data;
       } catch (error) {
         if (error instanceof SyntaxError && !abortSignal?.aborted) return undefined;
         throw error;
@@ -150,7 +151,7 @@ export function createExtractor(
         const fixed = interpretation.safeParse(
           await call(
             JSON.stringify({ message, previous: context, draft, unaccounted: checked.unresolved }),
-            instructions +
+            prompt +
               '\nRepair the draft against the original message. Preserve every valid hard constraint and explicit sort. Account for missed terms with literal clauses. Put polite request words in framing, including in Hindi or Hinglish. Keep trailing negations inside exclusion quotes. Never hide a requirement in framing. Leave genuinely ambiguous requirements unresolved.',
             schema,
             fallback,
