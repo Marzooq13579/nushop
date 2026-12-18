@@ -6,6 +6,21 @@ import { search } from '../src/services/search.ts';
 import { plan, term } from './helpers.ts';
 import type { Query } from '../src/schemas/query.ts';
 
+/**
+ * Exercise coverage checks with controlled provider output. Assert that a second call happens
+ * only when the fixture expects repair.
+ *
+ * Flow: Return the draft on the first call, check the message and missed terms on a repair,
+ * then parse and search with the full result set.
+ *
+ * @example
+ * Input: Chanderi kurta under ₹1,300 with a draft missing the category
+ * Output: Resolves to seven matches after local category recovery.
+ *
+ * @example
+ * Input: Shirts from 1250 to 1700 with both endpoints supplied
+ * Output: Resolves to matching rows starting at price 1250.
+ */
 async function simulate(message: string, draft: Query, repair?: Query) {
   let calls = 0;
   const extract = createExtractor({ GEMINI_API_KEY: 'fixture' }, () => async (request) => {

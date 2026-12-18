@@ -20,6 +20,22 @@ const cases: [string, ...string[]][] = [
   ['When will my money hit my bank account?', 'HC-003|When the money reaches you'],
   ['Can I cancel after dispatch?', 'HC-004|After dispatch'],
 ];
+/**
+ * Measure candidate recall separately from answer correctness. The optional hybrid run must
+ * actually use vectors to count as a hybrid score.
+ *
+ * Flow: Build and warm the index, check expected keys against each shortlist, then count
+ * individual hits and fully covered questions. Abort scoring if retrieval falls back to another
+ * mode.
+ *
+ * @example
+ * Input: node eval/retrieval.ts
+ * Output: Prints lexical Recall@6 and complete-question counts.
+ *
+ * @example
+ * Input: --hybrid with an unavailable embedding provider
+ * Output: Reports that hybrid is unavailable and sets exit code 1.
+ */
 for (const mode of process.argv.includes('--hybrid') ? ['lexical', 'hybrid'] : ['lexical']) {
   const index = buildHelpRetriever({ ...process.env, HELP_RETRIEVAL_MODE: mode });
   await index.warm();

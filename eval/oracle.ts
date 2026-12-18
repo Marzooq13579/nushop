@@ -42,7 +42,34 @@ export const rows = raw
       a.price - b.price || a.productId.localeCompare(b.productId) || a.sku.localeCompare(b.sku),
   );
 type Card = { productId: string; sku: string; price: number; stock: number; options: unknown };
+/**
+ * Serialize both identifiers for comparisons. Repeated SKU strings across products must remain
+ * separate offers.
+ *
+ * @example
+ * Input: { productId: "P1", sku: "A", ... }
+ * Output: '["P1","A"]'
+ *
+ * @example
+ * Input: { productId: "P2", sku: "A", ... }
+ * Output: '["P2","A"]'
+ */
 export const identity = ({ productId, sku }: Card) => JSON.stringify([productId, sku]);
+/**
+ * Compare search output against independent offer rows. Matching counts alone would miss wrong
+ * SKU selection or ordering.
+ *
+ * Flow: Check the identity set, then compare each position for identity, positive stock, price,
+ * stock count and options.
+ *
+ * @example
+ * Input: Identical actual and expected arrays with positive stock
+ * Output: Returns undefined after all checks.
+ *
+ * @example
+ * Input: Same SKU at price 800 in actual and 750 in expected
+ * Output: Throws an assertion error on price.
+ */
 export function verifyCards(actual: Card[], expected: Card[]) {
   assert.deepEqual(actual.map(identity).sort(), expected.map(identity).sort());
   for (const [i, a] of actual.entries()) {

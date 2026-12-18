@@ -16,6 +16,18 @@ const base = {
   file: '',
   dimensions: 2,
   namespace: 'fixture',
+  /**
+   * Simulate an unavailable embedding service for both document and query calls. The retriever
+   * must remain useful when vector requests reject.
+   *
+   * @example
+   * Input: A document embedding attempt
+   * Output: Promise rejected with Error("offline").
+   *
+   * @example
+   * Input: A query embedding attempt
+   * Output: The same rejection without a network call.
+   */
   embed: async () => {
     throw Error('offline');
   },
@@ -24,6 +36,18 @@ test('auto keeps small collections intact and large collections fall back to bou
   let calls = 0;
   const options = {
     ...base,
+    /**
+     * Count failed embedding attempts so the test can distinguish skipped work from a failed
+     * vector build.
+     *
+     * @example
+     * Input: First invocation with calls = 0
+     * Output: Increments calls to 1 and rejects.
+     *
+     * @example
+     * Input: Another invocation with calls = 1
+     * Output: Increments calls to 2 and rejects.
+     */
     embed: async () => {
       calls++;
       throw Error();
@@ -53,6 +77,21 @@ test('semantic retrieval, cache invalidation, corrupt file and query failure', a
     ...base,
     file,
     mode: 'hybrid',
+    /**
+     * Provide deterministic two-dimensional vectors to test ranking, cache reuse and provider
+     * failure without a live model.
+     *
+     * Flow: For queries return the target direction except for the simulated shipping outage.
+     * For documents increment count and encode the numeric suffix.
+     *
+     * @example
+     * Input: embed("section 8", false)
+     * Output: Resolves to [1, 0] and increments the document counter.
+     *
+     * @example
+     * Input: embed("shipping", true)
+     * Output: Rejects without incrementing the document counter.
+     */
     embed: async (text: string, query: boolean) => {
       if (query) {
         if (text === 'shipping') throw Error();

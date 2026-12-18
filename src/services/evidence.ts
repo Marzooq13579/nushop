@@ -2,11 +2,36 @@ import { catalog, type Catalog } from '../catalog/index.ts';
 import { clean, fieldKey, unitKey, category } from '../catalog/normalize.ts';
 import type { Clause, Query } from '../schemas/query.ts';
 
+/**
+ * Split shopper text into normalized words, amounts and operators so quotes can be checked token
+ * by token.
+ * Keeping "1,500" together lets the validator compare the full amount with the proposed price.
+ *
+ * @example
+ * Input: "Navy under 1500"
+ * Output: ["navy", "under", "1500"]
+ *
+ * @example
+ * Input: "Waist 32, price <= 1,500"
+ * Output: ["waist", "32", "price", "<=", "1,500"]
+ */
 const tokens = (s: string): string[] =>
   clean(s).match(/\d+(?:[.,]\d+)*|[\p{L}\p{M}]+(?:['’][\p{L}]+)*|[<>]=?|[₹$€£≤≥+−-]/gu) ?? [];
 const currency = /^(₹|rs|inr|rupees?|rupaye|rupay|rupaiye|रुपये|रुपए)$/;
-// A postposed comparison belongs to the amount immediately before it.
-// The model may quote only the number or include a trailing postposition.
+/**
+ * Read a comparison after an amount so the number keeps its intended bound. The end index is
+ * exclusive.
+ * The stop index points just past the number. An optional currency word can sit between the
+ * number and the comparison.
+ *
+ * @example
+ * Input: words = ["1000", "rupaye", "se", "kam"], stop = 1
+ * Output: { op: "lt", end: 4 }
+ *
+ * @example
+ * Input: words = ["750", "or", "less"], stop = 1
+ * Output: { op: "lte", end: 3 }
+ */
 function priceSuffixBound(words: string[], stop: number) {
   const start = stop + Number(currency.test(words[stop]));
   const phrase = words.slice(start, start + 3).join(' ');
@@ -38,7 +63,19 @@ const bounds: [Clause['op'], RegExp][] = [
   ['gt', /(?:\b(?:above|over|more than)|>)$/],
 ];
 
-// Recognize only a complete, unambiguous price suffix after a known title.
+/**
+ * Parse the entire phrase after a known title. Return undefined on extra requirements so the
+ * title shortcut cannot drop them.
+ * For example, "under 1500 in XL" must go through the full parser so the size is preserved.
+ *
+ * @example
+ * Input: "under 1500"
+ * Output: { field: "price", op: "lt", terms: ["1500"], quote: "under 1500", unit: null }
+ *
+ * @example
+ * Input: "under 1500 in XL"
+ * Output: undefined (the size still needs interpretation)
+ */
 export function priceSuffix(text: string): Clause | undefined {
   const match = clean(text).match(/^(.+?)\s*(?:₹|rs\.?|inr)?\s*(\d[\d,.]*)$/u);
   if (
@@ -51,9 +88,42 @@ export function priceSuffix(text: string): Clause | undefined {
   if (bound) return { field: 'price', op: bound[0], terms: [match[2]], quote: text, unit: null };
 }
 
-// Model handles intent and wording. Only literal evidence may authorize a filter.
+/**
+ * Check proposed filters against the original message and flag unsupported or uncovered wording.
+ * This prevents silent changes to shopper requirements. Examples show relevant fields only.
+ * Each matched phrase marks its tokens as used. Leftover words can reveal a condition the model
+ * missed.
+ *
+ * Track which tokens each clause owns, then check amounts, units and comparison words against
+ * the original request. A valid number can still be attached to the wrong measurement.
+ *
+ * Check preferences and sort instructions separately. Recover a lone missing category only if
+ * unambiguous. Remaining unexplained terms go into unresolved for clarification.
+ *
+ * @example
+ * Input: message = "returns", q = { intent: "help", hard: [], preferences: [], sort:
+ *   "price_asc", sortQuote: "cheapest", unresolved: [] }
+ * Output: { ...q, unresolved: ["conflicting intent"] }
+ *
+ * @example
+ * Input: message = "how do I return it?", q = { intent: "help", hard: [], preferences: [],
+ *   sort: "relevance", sortQuote: null, unresolved: [] }
+ * Output: { ...q, unresolved: [] }
+ */
 export function verify(message: string, q: Query, index: Catalog = catalog) {
   const flags = new Set(q.intent === 'out_of_scope' ? [] : q.unresolved);
+  /**
+   * Record a problem once so repeated checks do not duplicate clarification prompts.
+   * The final query exposes these flags in unresolved so search can ask for clarification.
+   *
+   * @example
+   * Input: flag("waist") twice, starting with an empty set
+   * Output: Set { "waist" }
+   *
+   * @example
+   * Input: flags = Set { "waist" }, flag("inseam")
+   * Output: Set { "waist", "inseam" }
+   */
   const flag = (s: string) => flags.add(s);
   if (q.intent !== 'product_search') {
     if (q.hard.length || q.preferences.length || q.sortQuote || q.sort !== 'relevance')
@@ -63,9 +133,35 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
   const words = tokens(message);
   const used = new Set<number>(),
     owners = new Map<number, Clause>();
+  /**
+   * Mark a half-open token range as accounted for so later checks know which words remain.
+   * The end position is excluded, leaving the next word available for another clause.
+   *
+   * @example
+   * Input: mark(1, 3) with used initially empty
+   * Output: undefined; used becomes Set { 1, 2 }
+   *
+   * @example
+   * Input: used = Set { 0, 1 }, mark(1, 4)
+   * Output: undefined; used becomes Set { 0, 1, 2, 3 }
+   */
   const mark = (a: number, b: number) => {
     for (let i = a; i < b; i++) used.add(i);
   };
+  /**
+   * Find the first contiguous match within the allowed range. Set free to require unused tokens.
+   * A miss returns -1.
+   * With free enabled, a second occurrence of the same phrase can still match if the first was
+   * already claimed.
+   *
+   * @example
+   * Input: words = ["navy", "shirt"], locate(["shirt"])
+   * Output: 1
+   *
+   * @example
+   * Input: words = ["blue", "shirt"], used = Set { 0 }, locate(["blue"], 0, 2, true)
+   * Output: -1 (the only occurrence is already claimed)
+   */
   const locate = (part: string[], start = 0, end = words.length, free = false) =>
     words.findIndex(
       (_, i) =>
@@ -74,10 +170,37 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
         i + part.length <= end &&
         part.every((word, j) => words[i + j] === word && (!free || !used.has(i + j))),
     );
+  /**
+   * Recognize catalog fields and built-ins so field names cannot disappear as filler words.
+   * The catalog supplies dynamic names such as fit, while price and stock are recognized even
+   * without attribute entries.
+   *
+   * @example
+   * Input: "price"
+   * Output: true
+   *
+   * @example
+   * Input: ""
+   * Output: false
+   */
   const isField = (w: string) =>
     !!w &&
     (index.fields.has(fieldKey(w)) ||
       ['price', 'stock', 'category', 'brand', 'gender'].includes(w));
+  /**
+   * Protect numbers, negations and other meaningful tokens from being dismissed as
+   * conversational framing.
+   * For example, treating "without" as filler could turn an exclusion into a request for the
+   * very item the shopper rejected.
+   *
+   * @example
+   * Input: "without"
+   * Output: true
+   *
+   * @example
+   * Input: w = "this", q.followUp = true, no catalog field or value named "this"
+   * Output: false (the follow-up can use "this" as framing)
+   */
   const protectedWord = (w: string) =>
     bounds.some(([, pattern]) => pattern.test(w)) ||
     (!q.followUp && /^(this|that|these|those|it|same|instead)$/.test(w)) ||
@@ -257,6 +380,20 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
     }
   }
   for (const seen of ranges.values()) if (seen.size !== 2) flag('range');
+  /**
+   * Account for an unused literal preference or conversational phrase. Flag missing or unsafe
+   * text instead of masking a filter.
+   * Framing means conversational wording. It gets stricter checks because it will not affect
+   * filtering or ranking.
+   *
+   * @example
+   * Input: message = "navy shirt", claim("silk")
+   * Output: undefined; flags gains "silk"
+   *
+   * @example
+   * Input: message = "preferably black", used empty, claim("black")
+   * Output: undefined; used gains index 1 and no flag is added
+   */
   function claim(text: string, framing = false) {
     const part = tokens(text),
       i = locate(part, 0, words.length, true);
@@ -310,8 +447,20 @@ export function verify(message: string, q: Query, index: Catalog = catalog) {
       clean(message).includes(clean(part)) && locate(tokens(part), 0, words.length, true) >= 0,
   );
   for (const part of framing ?? []) claim(part, true);
-  // The model can omit conversational particles from framing. A catalog
-  // field or value with the same spelling still needs explicit coverage.
+  /**
+   * Allow common linking words to remain unclaimed while protecting catalog meanings of
+   * ambiguous conversational particles.
+   * A word like "chahiye" is usually filler, but a matching catalog value still needs to be
+   * accounted for.
+   *
+   * @example
+   * Input: "and"
+   * Output: true
+   *
+   * @example
+   * Input: "1500"
+   * Output: false (an amount must be accounted for)
+   */
   const isConnector = (word: string) =>
     connectors.has(word) ||
     (/^(mujhe|mein|chahiye|मुझे|में|चाहिए)$/u.test(word) && !protectedWord(word));

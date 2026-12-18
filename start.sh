@@ -1,7 +1,26 @@
 #!/usr/bin/env bash
 # Compatible with the Bash 3.2 shipped on macOS. Never source a dotenv file.
 set -euo pipefail
+# Report a launcher error on stderr and stop before later setup steps run.
+#
+# @example
+# Input: die "Missing project"
+# Output: Prints NuShop: Missing project and exits 1.
+#
+# @example
+# Input: die "Invalid port"
+# Output: Prints NuShop: Invalid port and exits 1.
 die() { printf 'NuShop: %s\n' "$*" >&2; exit 1; }
+# Print supported options without starting containers. The caller decides whether to continue or
+# exit.
+#
+# @example
+# Input: usage during a help request
+# Output: Writes the launcher syntax and available flags.
+#
+# @example
+# Input: usage redirected to a file
+# Output: Writes the same help text into the redirected output.
 usage() {
   cat <<'USAGE'
 Usage: bash start.sh [--auth auto|adc|key|local] [--project ID] [--adc-file PATH]
@@ -84,6 +103,16 @@ command -v curl >/dev/null || die 'Install curl for the startup checks.'
 docker info >/dev/null || die 'Start Docker and verify that docker info works.'
 "${compose[@]}" up --build --detach --wait --wait-timeout 120
 url="http://127.0.0.1:$port"
+# Fetch a local endpoint for startup checks. Bypass proxies and bound the request to ten seconds
+# so a stalled server cannot block setup indefinitely.
+#
+# @example
+# Input: fetch /health on a healthy server
+# Output: Writes the JSON health response to stdout.
+#
+# @example
+# Input: fetch /missing returning HTTP 404
+# Output: curl returns a nonzero status without printing a success body.
 fetch() { curl --noproxy '*' -fsS --max-time 10 "$url$1"; }
 health=$(fetch /health)
 [[ $health == *'"status":"ok"'* ]] || die 'Health check failed.'

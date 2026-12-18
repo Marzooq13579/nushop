@@ -14,6 +14,21 @@ for (const [id, label] of sparse) {
     assert.equal(facts.get(field)?.value ?? '', label[field]);
   assert.equal(facts.get('size')?.value ?? 'W' + facts.get('waist')?.value, label.measure);
 }
+/**
+ * Check a query against independently computed rows at two result limits. Verify both offer
+ * eligibility and the behaviour of close matches.
+ *
+ * Flow: Call search with three and unlimited results, compare counts and statuses, validate
+ * alternatives and use verifyCards to compare the visible offers.
+ *
+ * @example
+ * Input: Four correct expected rows with consistent order
+ * Output: Checks the first three offers and then all four. Returns undefined.
+ *
+ * @example
+ * Input: No expected rows but search reports an exact hit
+ * Output: Throws an assertion error on the status.
+ */
 function check(q: ReturnType<typeof plan>, expected: typeof rows) {
   for (const limit of [3, Infinity]) {
     const result = search(q, index, limit);

@@ -10,7 +10,19 @@ type Options = {
   file: string;
   dimensions: number;
 };
-// Fold regular English plurals for retrieval only. Preserve original citation text.
+/**
+ * Normalize searchable text and fold regular plurals so related terms can match without changing
+ * article wording.
+ * Only the scoring copy is changed. The original section remains available for verbatim quotes.
+ *
+ * @example
+ * Input: "Returns and coupons"
+ * Output: ["return", "and", "coupon"]
+ *
+ * @example
+ * Input: "COD: 2 days!"
+ * Output: ["cod", "2", "days"]
+ */
 const tokens = (s: string) =>
   (
     s
@@ -18,6 +30,24 @@ const tokens = (s: string) =>
       .toLowerCase()
       .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
   ).map((word) => word.replace(/^([a-z]{3,}[^siu])s$/, '$1'));
+/**
+ * Precompute term frequencies and document lengths once. The returned scorer produces one
+ * relevance score per document in input order.
+ * A term found in fewer sections carries more weight. Length normalization keeps longer articles
+ * from winning simply by repeating words.
+ *
+ * Count occurrences within each section and how many sections contain each term. Each distinct
+ * query term contributes once. Score positions stay aligned with the input documents, including
+ * zero scores.
+ *
+ * @example
+ * Input: bm25(["returns", "delivery"])("returns")
+ * Output: [0.693147..., 0]
+ *
+ * @example
+ * Input: bm25(["returns", "delivery"])("coupon")
+ * Output: [0, 0] (neither section contains the term)
+ */
 function bm25(texts: string[]) {
   const df = new Map<string, number>();
   const rows = texts.map((text) => {
@@ -42,11 +72,43 @@ function bm25(texts: string[]) {
     );
   };
 }
+/**
+ * Check embedding dimensions and normalize the vector so a dot product measures cosine
+ * similarity. Reject invalid or zero vectors.
+ * A zero vector has no direction, so it cannot provide a meaningful similarity score.
+ *
+ * @example
+ * Input: v = [3, 4], d = 2
+ * Output: Float32Array approximately [0.6, 0.8]
+ *
+ * @example
+ * Input: v = [0, 0], d = 2
+ * Output: undefined (a zero vector has no direction)
+ */
 function unit(v: unknown, d: number) {
   if (!Array.isArray(v) || v.length !== d || !v.every(Number.isFinite)) return;
   const norm = Math.hypot(...v);
   if (norm && Number.isFinite(norm)) return Float32Array.from(v, (x) => x / norm);
 }
+/**
+ * Choose full, lexical or hybrid retrieval. Auto uses all sections when the serialized
+ * collection is at most 12,000 UTF-16 code units, avoiding an unnecessary embedding call.
+ * The decision uses all serialized sections together. Explicit full, lexical or hybrid mode
+ * overrides the automatic choice.
+ *
+ * The returned functions share the document order, keyword index, vectors and retry timer across
+ * questions. Full mode skips ranking. Ranked modes can serve keyword results while vectors load.
+ *
+ * @example
+ * Input: docs = [{ key: "H1|Returns", title: "Help", text: "Returns accepted." }], opts = {
+ *   mode: "auto", ... }
+ * Output: { warm, retrieve } with retrieve("returns") resolving to { mode: "full", documents:
+ *   docs }
+ *
+ * @example
+ * Input: docs = [], opts = { mode: "unknown", ... }
+ * Output: Throws Error("Invalid HELP_RETRIEVAL_MODE")
+ */
 export function createRetriever(docs: Doc[], opts: Options) {
   const { file, dimensions, embed } = opts;
   const mode = opts.mode || 'auto';
@@ -58,6 +120,23 @@ export function createRetriever(docs: Doc[], opts: Options) {
   let vectors: Float32Array[] | undefined,
     pending: Promise<void> | undefined,
     retryAt = 0;
+  /**
+   * Load document vectors from the content cache and embed missing entries. Publish vectors only
+   * after all rows succeed so their positions stay aligned with documents.
+   * The cache key includes the embedding namespace, dimensions and section text. Editing one
+   * section does not invalidate unrelated entries.
+   *
+   * Validate cached vectors before reuse. A partial build can save completed rows for the next
+   * attempt. If writing the cache fails, a complete in-memory index remains usable.
+   *
+   * @example
+   * Input: Captured texts = ["Returns"], dimensions = 2, empty cache, embed resolves to [3, 4]
+   * Output: Promise<void>; vectors contains one normalized row approximately [0.6, 0.8]
+   *
+   * @example
+   * Input: One document, dimensions = 2, cached vector [0, 5] under its current hash
+   * Output: Promise<void>; vectors contains [0, 1] and embed is never called
+   */
   async function build() {
     const cache = await readFile(file, 'utf8')
       .then((s) => JSON.parse(s))
@@ -99,10 +178,38 @@ export function createRetriever(docs: Doc[], opts: Options) {
       }
     }
   }
+  /**
+   * Delay further embedding attempts after a failure so lexical retrieval can continue during
+   * the outage.
+   * The cooldown lasts 60 seconds. A later request can try embeddings again without restarting
+   * the server.
+   *
+   * @example
+   * Input: Date.now() = 1000 milliseconds
+   * Output: undefined; retryAt becomes 61000
+   *
+   * @example
+   * Input: A second failure at Date.now() = 75000 milliseconds
+   * Output: undefined; retryAt becomes 135000, starting a fresh cooldown
+   */
   function fallback() {
     retryAt = Date.now() + 60000;
     console.warn('Help embeddings unavailable. Using lexical retrieval for 60 seconds.');
   }
+  /**
+   * Start one shared vector build when needed. Concurrent callers reuse the pending promise to
+   * avoid duplicate embedding work.
+   * The caller can start warming in the background and serve keyword matches while vectors are
+   * being prepared.
+   *
+   * @example
+   * Input: Captured mode = "lexical", vectors absent
+   * Output: Resolved Promise<void> with no embedding calls
+   *
+   * @example
+   * Input: Hybrid mode, no vectors, cooldown expired, build already pending
+   * Output: The existing pending promise; no second build starts
+   */
   function warm() {
     if (full || mode === 'lexical' || vectors || Date.now() < retryAt) return Promise.resolve();
     return (pending ??= build()
@@ -111,12 +218,61 @@ export function createRetriever(docs: Doc[], opts: Options) {
         pending = undefined;
       }));
   }
+  /**
+   * Select evidence candidates for a question. In hybrid mode fuse lexical and semantic ranks,
+   * falling back to lexical matches while embeddings are unavailable.
+   * Each ranking contributes up to 12 candidates. Combining their positions avoids comparing raw
+   * keyword and vector scores directly.
+   *
+   * Compare the normalized question vector with each document vector. Each ranked list
+   * contributes 1 / (60 + rank), starting at rank one. A section near the top of both lists
+   * benefits from both scores.
+   *
+   * Embedding failures trigger a cooldown and keyword fallback. Explicit cancellation propagates
+   * to the caller instead.
+   *
+   * @example
+   * Input: message = "returns", lexical mode with one matching section H1
+   * Output: Promise resolving to { mode: "lexical", documents: [{ key: "H1|Returns", ... }] }
+   *
+   * @example
+   * Input: message = "returns", full mode, docs = [returnsDoc, shippingDoc]
+   * Output: Promise resolving to { mode: "full", documents: [returnsDoc, shippingDoc] }
+   */
   async function retrieve(message: string, signal?: AbortSignal) {
     if (full) return { mode: 'full', documents: docs };
     const scores = lexical(message);
+    /**
+     * Order document indices by decreasing score, preserving document order for ties so rankings
+     * are deterministic.
+     * Returning indices keeps the score arrays aligned with the original documents for both
+     * ranking methods.
+     *
+     * @example
+     * Input: [0.2, 0.8, 0.8]
+     * Output: [1, 2, 0]
+     *
+     * @example
+     * Input: [0, 0, 0]
+     * Output: [0, 1, 2] (ties keep the original order)
+     */
     const rank = (values: number[]) =>
       values.map((_, i) => i).sort((a, b) => values[b] - values[a] || a - b);
     const words = rank(scores).filter((i) => scores[i] > 0);
+    /**
+     * Turn ranked indices into a bounded shortlist so at most six sections reach the evidence
+     * selector in ranked modes.
+     * The order of the supplied IDs becomes the order of documents passed to the evidence
+     * selector.
+     *
+     * @example
+     * Input: docs = [a, b], result("lexical", [1, 0])
+     * Output: { mode: "lexical", documents: [b, a] }
+     *
+     * @example
+     * Input: docs = [a, b, c, d, e, f, g], result("hybrid", [6, 5, 4, 3, 2, 1, 0])
+     * Output: { mode: "hybrid", documents: [g, f, e, d, c, b] }
+     */
     const result = (mode: string, ids: number[]) => ({
       mode,
       documents: ids.slice(0, 6).map((i) => docs[i]),

@@ -11,12 +11,36 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $previousEnv = @{}
+<#
+  Temporarily set a process environment value while keeping its original value for cleanup.
+  Repeated writes preserve the value from before launch.
+
+  @example
+  Input: Set-LaunchVariable PORT 3100 when PORT was 3000
+  Output: PORT becomes 3100 and previousEnv retains 3000.
+
+  @example
+  Input: Set-LaunchVariable PORT 3200 during the same launch
+  Output: PORT becomes 3200 while previousEnv still retains 3000.
+#>
 function Set-LaunchVariable([string]$Name, [string]$Value) {
     if (!$previousEnv.ContainsKey($Name)) {
         $previousEnv[$Name] = [Environment]::GetEnvironmentVariable($Name)
     }
     [Environment]::SetEnvironmentVariable($Name, $Value)
 }
+<#
+  Run Docker with the supplied arguments and turn nonzero exit codes into terminating errors so
+  a failed setup cannot be reported as healthy.
+
+  @example
+  Input: Invoke-NuShopDocker compose version on a working setup
+  Output: Passes the Docker Compose version through to the caller.
+
+  @example
+  Input: A Docker command returning exit code 1
+  Output: Throws a Docker command failure and stops the launch.
+#>
 function Invoke-NuShopDocker {
     & docker @args
     if ($LASTEXITCODE -ne 0) { throw 'Docker command failed. Check Docker Engine, Compose v2 and the output above.' }

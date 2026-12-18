@@ -22,6 +22,18 @@ test('only usable search context enables the conversation rules and only edits i
     return { text: JSON.stringify(responses.shift()) };
   });
   await parseQuery({ message: 'shirt' }, extract);
+  /**
+   * Replay one scripted message against the same prior white-shirt plan. Responses are consumed
+   * in order so a fresh goal and a size edit can be compared.
+   *
+   * @example
+   * Input: ask("something for a wedding, not too flashy") at the wedding step
+   * Output: Resolves to a plan with no inherited hard filters.
+   *
+   * @example
+   * Input: ask("is this available in XL") at the availability step
+   * Output: Resolves to a plan retaining white shirts and adding XL.
+   */
   const ask = (message: string) => parseQuery({ message, previous }, extract);
   const fresh = await ask('something for a wedding, not too flashy');
   assert.deepEqual(fresh.hard, []);
@@ -80,6 +92,22 @@ test('Default to 3.5 Flash-Lite with MINIMAL and use LOW for Flash', async () =>
     await extract('shirts');
   }
 });
+/**
+ * Create a fake model transport and expose its call history. Tests can inspect which model and
+ * thinking level were selected without using credentials.
+ *
+ * Flow: Consume responses in order, record each request, throw scripted errors or serialize the
+ * supplied draft, then return the extractor and shared log.
+ *
+ * @example
+ * Input: scriptedProvider([validPlan])
+ * Output: An extractor and an initially empty calls array. A valid first request records one
+ * call.
+ *
+ * @example
+ * Input: scriptedProvider([new Error("offline")])
+ * Output: The returned extractor rejects on its first request and records the attempted model.
+ */
 function scriptedProvider(responses: unknown[]) {
   const calls: string[] = [];
   const extract = createExtractor({ GEMINI_API_KEY: 'fixture' }, () => async (request) => {
@@ -126,6 +154,18 @@ test('a genuine missing reference or API outage does not trigger a second model'
 test('recheck unsupported quotes against the same help evidence and honor abstentions', async () => {
   const question = 'is delivery free';
   const help = { ...plan(), intent: 'help' };
+  /**
+   * Wrap a proposed quote in a delivery evidence payload. Varying only the quote isolates
+   * whether the validator accepts the source text.
+   *
+   * @example
+   * Input: evidence("free on orders of Rs 999")
+   * Output: One part with the delivery key and a valid quote.
+   *
+   * @example
+   * Input: evidence("free on every order")
+   * Output: The same evidence shape with an unsupported quote for a negative test.
+   */
   const evidence = (quote: string) => ({
     parts: [{ question, sources: [{ key: 'HC-001|When delivery is free', quote }] }],
   });

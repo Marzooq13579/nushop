@@ -2,8 +2,28 @@ import type { Catalog } from '../catalog/index.ts';
 import { category, clean, key } from '../catalog/normalize.ts';
 import type { Query, Clause } from '../schemas/query.ts';
 
-// Split a modifier plus a known category only when exactly one observed
-// field explains the full modifier. Preserve genuine multi-word categories.
+/**
+ * Prefer literal catalog categories. Split a compound label only when its modifier has one
+ * supported interpretation. Check suggested alternatives against the catalog and flag ambiguity.
+ * A real multi-word category wins before any split is attempted. Multiple valid splits leave the
+ * term unresolved.
+ *
+ * Try each word boundary between a modifier and a category. The modifier must occur in an
+ * observed string field and the remaining words must identify a category leaf. Only then can one
+ * phrase become two filters.
+ *
+ * @example
+ * Input: q.hard = [{ field: "category", op: "anyOf", terms: ["cotton shirts"], ... }], index
+ *   with Shirts and cotton only under material
+ * Output: { ...q, hard: [{ field: "material", terms: ["cotton"], ... }, { field: "category",
+ *   terms: ["shirts"], ... }], ... }
+ *
+ * @example
+ * Input: q.hard = [{ field: "category", op: "anyOf", terms: ["Maxi Dress"], ... }], index
+ *   containing the exact leaf "Maxi Dress"
+ * Output: { ...q, hard: [{ field: "category", terms: ["Maxi Dress"], ... }], unresolved: [] }
+ *   (no split)
+ */
 export function resolveCategories(q: Query, index: Catalog): Query {
   if (q.intent !== 'product_search' || q.unresolved.length || q.reference) return q;
   const unresolved = [...q.unresolved];

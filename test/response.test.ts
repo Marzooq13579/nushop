@@ -109,6 +109,21 @@ test('React renders Hindi, toggles chips, and preserves citations and contact li
     mod,
     createRequire(import.meta.url),
   );
+  /**
+   * Render the actual grouped response as Hindi HTML with one product per page. This verifies
+   * that display settings reach the React components.
+   *
+   * Flow: Call respond with fixture settings and pass the result to the test renderer. The
+   * optional flag controls whether interpretation chips appear.
+   *
+   * @example
+   * Input: render(product)
+   * Output: HTML without the chips container.
+   *
+   * @example
+   * Input: render(product, true)
+   * Output: HTML containing the chips container.
+   */
   const render = (q: Query, show_reasoning = false) =>
     mod.exports.render(
       respond(q, true, { ...defaults, language: 'hi', show_reasoning, max_results: 1 }),

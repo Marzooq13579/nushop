@@ -8,10 +8,34 @@ import { parseQuery } from '../src/services/query.ts';
 import { search } from '../src/services/search.ts';
 import { previousSearch } from '../client/pages.ts';
 import type { Query } from '../src/schemas/query.ts';
+/**
+ * Run a supplied extraction through the normal parser with optional previous context. This
+ * separates follow-up behaviour from model variability.
+ *
+ * @example
+ * Input: parse("shirts", plan(shirts))
+ * Output: Resolves to a standalone shirt plan.
+ *
+ * @example
+ * Input: parse("XL", an XL follow-up draft, previous shirt plan)
+ * Output: Resolves to a plan containing both the inherited category and size XL.
+ */
 const parse = (message: string, q: Query, previous?: Query) =>
   parseQuery({ message, previous }, async () => q);
 const shirts = term('category', 'shirts');
 test('title with a budget stays anchored to exact catalog rows', async () => {
+  /**
+   * Fail immediately if a known title lookup unexpectedly calls the provider. Passing tests
+   * resolve the title before this stub runs.
+   *
+   * @example
+   * Input: Unexpected provider invocation for an exact title
+   * Output: Rejected promise with Error("unexpected model call").
+   *
+   * @example
+   * Input: Unexpected provider invocation for a recognized title and price bound
+   * Output: The same rejection, exposing a regression in the local shortcut.
+   */
   const noModel = async () => {
     throw Error('unexpected model call');
   };
@@ -172,6 +196,18 @@ test('unknown category terms need model evidence and exact categories always win
     ['coats', 'Coats'],
   ]);
   assert.equal(category('pants', leaves), 'pants');
+  /**
+   * Resolve a raw category with a suggested label against a controlled leaf map. This isolates
+   * model suggestions from the full catalog vocabulary.
+   *
+   * @example
+   * Input: resolve("overcoat", "Coats") before adding Overcoats
+   * Output: The term becomes "Coats" while the quote remains "overcoat".
+   *
+   * @example
+   * Input: resolve("overcoat", "Jackets") when Jackets is missing
+   * Output: A plan with unresolved: ["overcoat"].
+   */
   const resolve = (raw: string, label: string) =>
     resolveCategories(plan({ ...term('category', raw), catalogCategory: label }), {
       ...catalog,

@@ -20,6 +20,18 @@ const paths = {
   clear: 'M4 11a8 8 0 1 1 2 7M4 5v6h6',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
 };
+/**
+ * Render a named SVG from the shared path table. Buttons supply the accessible label, so the
+ * decorative SVG is hidden from screen readers.
+ *
+ * @example
+ * Input: { name: "shirt" }
+ * Output: SVG using paths.shirt beside the shopping prompt.
+ *
+ * @example
+ * Input: { name: "send" }
+ * Output: SVG using paths.send on the submit button.
+ */
 function Icon({ name }) {
   return (
     <svg
@@ -36,6 +48,22 @@ function Icon({ name }) {
   );
 }
 const op = { anyOf: '=', noneOf: '≠', lt: '<', lte: '≤', gt: '>', gte: '≥' };
+/**
+ * Show the interpretation behind a reply so shoppers can spot incorrect constraints before
+ * editing their question.
+ *
+ * Flow: Respect show_reasoning first. For help, list unique cited topics. For products, format
+ * hard clauses, add implicit stock when needed, then show preferences and explicit sorting.
+ *
+ * @example
+ * Input: Product plan with size XL, no explicit stock clause, no preferences and relevance
+ * sorting
+ * Output: Chips for "size = XL" and "stock > 0".
+ *
+ * @example
+ * Input: data.settings.show_reasoning = false
+ * Output: null, leaving the answer itself visible.
+ */
 function Chips({ data }) {
   if (data.settings?.show_reasoning === false) return null;
   const q = data.query;
@@ -69,6 +97,23 @@ function Chips({ data }) {
     </>
   );
 }
+/**
+ * Render one offer using its featured SKU while keeping other variants available for
+ * inspection. An alternative must explain the condition that changed.
+ *
+ * Flow: Build the matching SKU set, supplement option labels with available facts and render
+ * the summary. On expansion, toggle loads sibling variants. Use matching SKUs and stock to
+ * distinguish eligible and unavailable rows.
+ *
+ * @example
+ * Input: item={ sku: "A", matchingSkus: ["A","B"], price: 750, stock: 1, ... }
+ * Output: A single card for A with both A and B identified as matches in the details.
+ *
+ * @example
+ * Input: item={ sku: "C", matchingSkus: [], relaxed: "color", reason: "Colour: Black instead of
+ * Teal", ... }
+ * Output: A close-match card explaining the colour difference.
+ */
 function Offer({ item: v }) {
   const matches = new Set(v.matchingSkus ?? [v.sku]);
 
@@ -76,6 +121,21 @@ function Offer({ item: v }) {
   const [product, setProduct] = useState(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+  /**
+   * Expand or collapse the details panel without repeatedly fetching the same product. Avoid
+   * duplicate requests while a fetch is in flight.
+   *
+   * Flow: Flip open, check the cache and loading state, then request details by product ID and
+   * SKU. Store a successful response or show an error. Clear loading in either case.
+   *
+   * @example
+   * Input: Closed card, product not loaded, successful HTTP response
+   * Output: Promise<void>. Details open and product state holds the returned variants.
+   *
+   * @example
+   * Input: Open card with product already loaded
+   * Output: Promise<void>. Details close without a network call.
+   */
   async function toggle() {
     setOpen(!open);
     if (open || product || loading) return;
@@ -183,9 +243,37 @@ function Offer({ item: v }) {
     </article>
   );
 }
+/**
+ * Render simple double-asterisk emphasis as React nodes. Plain segments stay text so policy
+ * copy does not need raw HTML rendering.
+ *
+ * @example
+ * Input: { text: "Within **7 days**" }
+ * Output: Text "Within " followed by a bold "7 days" and an empty trailing segment.
+ *
+ * @example
+ * Input: { text: "Refund issued" }
+ * Output: An array containing the single plain string "Refund issued".
+ */
 function Text({ text }) {
   return text.split('**').map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s));
 }
+/**
+ * Choose a presentation for the server status. Keep policy citations, close matches and exact
+ * product lists visually distinct.
+ *
+ * Flow: Pair answered passages with citation metadata, show support for abstentions, and render
+ * alternatives only in the empty branch. Matched results go to Products. Other statuses show
+ * the server message.
+ *
+ * @example
+ * Input: { data: { status: "answered", passages: ["Policy text"], citations: [source], ... } }
+ * Output: A policy section with its source link and version details.
+ *
+ * @example
+ * Input: { data: { status: "empty", alternatives: [], ... } }
+ * Output: A no-match notice without product cards.
+ */
 function Answer({ data }) {
   const { message, status, results, citations } = data;
   if (status === 'answered')
@@ -258,6 +346,21 @@ function Answer({ data }) {
   if (!results.length) return <aside className="notice">{message}</aside>;
   return <Products data={data} />;
 }
+/**
+ * Page the grouped results locally so navigation never repeats the Gemini request. The headline
+ * reports variants while the visible range counts product cards.
+ *
+ * Flow: Read page size from response settings, call productPage and render Offer for each
+ * visible card. Navigation calls go to update this view only.
+ *
+ * @example
+ * Input: Four cards, total=7, max_results=3, first page
+ * Output: Three visible cards from four products and seven matching variants.
+ *
+ * @example
+ * Input: Same response with show-all enabled
+ * Output: All four cards in their existing order.
+ */
 function Products({ data }) {
   const [page, setPage] = useState(0);
   const [all, setAll] = useState(false);
@@ -268,6 +371,18 @@ function Products({ data }) {
     all,
     data.settings?.max_results,
   );
+  /**
+   * Change the visible page and show-all mode together so switching views does not require new
+   * server data. Scroll back to the results after navigation.
+   *
+   * @example
+   * Input: go(1) with page size 3 and six products
+   * Output: Returns undefined. The next render shows products 4 through 6.
+   *
+   * @example
+   * Input: go(0, true)
+   * Output: Returns undefined. The next render shows every product.
+   */
   function go(next, showAll = false) {
     setPage(next);
     setAll(showAll);
@@ -321,6 +436,21 @@ function Products({ data }) {
     </div>
   );
 }
+/**
+ * Own the in-memory conversation, draft text and pending state for this browser tab. A fresh
+ * mount begins without a saved search.
+ *
+ * Flow: A prompt or form submission calls submit. Completed turns display Chips and Answer.
+ * Editing repopulates the input and Clear removes conversation context.
+ *
+ * @example
+ * Input: Fresh mount with no turns
+ * Output: Shopping prompts and an empty input.
+ *
+ * @example
+ * Input: One completed product turn
+ * Output: The shopper message and corresponding answer with controls for the next turn.
+ */
 function App() {
   const [turns, setTurns] = useState([]),
     [draft, setDraft] = useState(''),
@@ -330,10 +460,38 @@ function App() {
   useEffect(() => {
     feed.current.lastElementChild?.scrollIntoView({ block: 'start' });
   }, [turns, pending]);
+  /**
+   * Copy a previous question into the input and focus it. The shopper can make changes before
+   * triggering another model call.
+   *
+   * @example
+   * Input: edit("navy shirt")
+   * Output: Draft becomes "navy shirt" and the input receives focus.
+   *
+   * @example
+   * Input: edit("size XL") while another draft is present
+   * Output: Replaces that draft with "size XL" without submitting.
+   */
   function edit(text) {
     setDraft(text);
     input.current.focus();
   }
+  /**
+   * Submit a single shopper turn and attach either data or an error to the displayed question.
+   * Blank input and overlapping submissions are ignored.
+   *
+   * Flow: Trim the message, append a pending turn and use previousSearch to select context.
+   * POST to the grouped search endpoint, decode the reply, replace the pending turn and
+   * re-enable input. Network or JSON failures get a connection message.
+   *
+   * @example
+   * Input: submit("  XL  ") after a matched plan Q
+   * Output: Sends { message: "XL", previous: Q } and stores the resulting turn.
+   *
+   * @example
+   * Input: submit("   ")
+   * Output: Promise<void> without a request or state change.
+   */
   async function submit(text) {
     const message = text.trim();
     if (!message || pending) return;

@@ -59,6 +59,21 @@ test('provider selection, input gate, timeout, malformed JSON and provider error
 test('only current unique versions and exact headings supply excerpts', () => {
   const source =
     '---\narticle_id: HC-001\ntitle: Delivery charges\nstatus: current\nurl: https://nushop.in/help/delivery-charges\nversion: 9\n---\n## When delivery is free\nUpdated text';
+  /**
+   * Test whether candidate policy files can support the exact delivery quote. Rebuild the
+   * section index for each fixture to isolate duplicate and obsolete versions.
+   *
+   * Flow: Call buildSections with the supplied files, then use answerHelp with a fixed
+   * question, key and quote.
+   *
+   * @example
+   * Input: check(source, supersededCopy)
+   * Output: An answered reply citing version 9.
+   *
+   * @example
+   * Input: check(source, source)
+   * Output: An abstention because the current article ID is duplicated.
+   */
   const check = (...files: string[]) =>
     answerHelp(
       'Is delivery free?',
@@ -95,6 +110,18 @@ test('sibling axes, blank negatives, unseen options and mixed units', () => {
     ],
     option_types: [{ name: 'capacity', unit: 'ml' }],
   };
+  /**
+   * Count offers for a single synthetic catalog clause. Switching neg on uses an exclusion and
+   * exercises the missing-evidence rule.
+   *
+   * @example
+   * Input: run("size", "L")
+   * Output: 0 for this coat fixture.
+   *
+   * @example
+   * Input: run("color", "blue", true)
+   * Output: 1 offer with a verified non-blue colour.
+   */
   const run = (field: string, value: string, neg = false) =>
     search(plan(term(field, value, neg ? 'noneOf' : 'anyOf')), ingest([p])).total;
   assert.equal(run('size', 'L'), 0);
@@ -129,6 +156,18 @@ test('partial and ambiguous title evidence is discarded', () => {
   }
 });
 test('valid alternatives, explicit units, bounds and repeated axes', async () => {
+  /**
+   * Feed a proposed plan into parseQuery and run the corrected result through search. This
+   * tests whether shopper wording overrides an inconsistent price operator.
+   *
+   * @example
+   * Input: "shirts under INR 1,500" with a draft using gte
+   * Output: Resolves to 74 matching variants.
+   *
+   * @example
+   * Input: "shirts under $1500" with an INR-style numeric draft
+   * Output: Resolves to a clarification because the currency is unsupported.
+   */
   const run = async (message: string, ...hard: Parameters<typeof plan>) =>
     search(await parseQuery({ message }, async () => plan(...hard)));
   const shirts = term('category', 'shirts');
@@ -173,6 +212,18 @@ test('valid alternatives, explicit units, bounds and repeated axes', async () =>
     ).status,
     'empty',
   );
+  /**
+   * Combine several acceptable values in one field so the verifier can check that the word "or"
+   * links alternatives within one clause.
+   *
+   * @example
+   * Input: list("size", "L", "XL")
+   * Output: { field: "size", terms: ["L","XL"], quote: "L or XL", ... }
+   *
+   * @example
+   * Input: list("color", "navy", "black")
+   * Output: One colour clause with the quote "navy or black".
+   */
   const list = (f: string, ...terms: string[]) => ({
     ...term(f, terms[0]),
     terms,

@@ -51,6 +51,18 @@ test('a fresh Hinglish request after an empty search works even with missing fra
     term('price', '1300', 'lt', 'under ₹1300'),
   );
   const message = 'Mujhe XL size mein khadi kurta chahiye, 1000 rupaye se kam mein.';
+  /**
+   * Build a fresh plan for each Hinglish framing variant so mutations during verification
+   * cannot leak into the next case.
+   *
+   * @example
+   * Input: draft() before testing explicit framing
+   * Output: A plan containing XL, khadi, kurta and a strict 1000 price cap.
+   *
+   * @example
+   * Input: draft() after verifying the first plan
+   * Output: A new object with the original four clauses and the full postposed price quote.
+   */
   const draft = () =>
     plan(
       term('size', 'XL', 'anyOf', 'XL size'),
@@ -78,6 +90,20 @@ test('price suffix cannot swallow an extra constraint or reverse an inclusive li
     ['900 rupaye se zyada', 'gt'],
     ['900 रुपये से कम', 'lt'],
   ]) {
+    /**
+     * Build the same proposed less-than clause around each price phrase. The test checks that
+     * verification recovers the actual comparison from the words.
+     *
+     * @example
+     * Input: draft() with phrase "900 rupaye tak"
+     * Output: Proposed lt clause quoting "900 rupaye tak". Verification should change it to
+     * lte.
+     *
+     * @example
+     * Input: draft() with phrase "900 rupaye se zyada"
+     * Output: Proposed lt clause quoting the second phrase. Verification should change it to
+     * gt.
+     */
     const draft = () => plan(term('category', 'shirts'), term('price', '900', 'lt', phrase));
     const message = 'shirts ' + phrase;
     const q = await parseQuery({ message }, async () => draft());

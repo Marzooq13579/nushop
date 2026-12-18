@@ -12,6 +12,20 @@ const schema = z.strictObject({
   currency: z.literal('INR').default('INR'),
   show_reasoning: z.boolean().default(true),
 });
+/**
+ * Parse YAML and validate settings at startup so invalid options fail early and unspecified
+ * settings get defaults.
+ * Unknown keys are rejected, so a misspelled setting cannot silently fall back to its default.
+ *
+ * @example
+ * Input: "language: hi\nmax_results: 2"
+ * Output: { language: "hi", max_results: 2, persona: "warm_helpful", verbosity: "normal",
+ *   currency: "INR", show_reasoning: true }
+ *
+ * @example
+ * Input: "max_results: 0"
+ * Output: Throws ZodError because at least one result is required
+ */
 export function parseConfig(source: string) {
   return schema.parse(parse(source, { maxAliasCount: 0 }) ?? {});
 }
@@ -19,10 +33,48 @@ export const config = parseConfig(
   readFileSync(new URL('../../assistant_config.yaml', import.meta.url), 'utf8'),
 );
 
+/**
+ * Run search and format its outcome for the selected persona, language and verbosity. Grouping
+ * selects product cards while total still counts matching variants.
+ * For a verified help answer, the localized summary appears above the original policy text and
+ * links.
+ *
+ * The result status selects the message fragments. Verbosity takes one, two or three fragments
+ * and the warm persona adds an introduction.
+ *
+ * The UI can render the summary and passages separately. Plain-text clients can use the combined
+ * message, including a support link when available.
+ *
+ * @example
+ * Input: query = { intent: "product_search", hard: [white, shirt, sizeXL], ... }, grouped =
+ *   true (names represent clauses)
+ * Output: { status: "matched", total: 3, results: [{ matchingSkus: ["NE-SH-WHI-XL-531"], ... },
+ *   ...], summary: "...", ... }
+ *
+ * @example
+ * Input: query = { intent: "help", message: "Where is my order?", support: { parts: [] },
+ *   unresolved: [], ... }
+ * Output: { status: "abstained", total: 0, citations: [], contact:
+ *   "https://nushop.in/help/contact", ... }
+ */
 export function respond(query: Query, grouped = false, settings = config) {
   const result = search(query, undefined, grouped ? 'products' : undefined, settings.max_results);
   const { status, total } = result;
   const { persona, language, verbosity } = settings;
+  /**
+   * Select a local translation so changing language leaves prices, stock and policy quotes
+   * untouched.
+   * The language comes from the current settings, so each call only needs the three versions of
+   * the same phrase.
+   *
+   * @example
+   * Input: language = "hinglish", t("Yes", "हाँ", "Haan")
+   * Output: "Haan"
+   *
+   * @example
+   * Input: language = "en", t("Yes", "हाँ", "Haan")
+   * Output: "Yes"
+   */
   const t = (en: string, hi: string, mix: string) => ({ en, hi, hinglish: mix })[language];
   const field = 'field' in result ? result.field : query.reference || query.unresolved.join(', ');
   const subject = field || t('which item you mean', 'कौन सा उत्पाद चाहिए', 'kaunsa item chahiye');

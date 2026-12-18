@@ -7,12 +7,45 @@ import { input, query, type Extractor, type Query, type Clause } from '../schema
 
 export class QueryError extends Error {
   status: number;
+  /**
+   * Attach an HTTP status to a parsing failure so callers can distinguish invalid input from
+   * provider failures.
+   * For example, a malformed request gets 400, while an unavailable model gets 503 so clients
+   * can handle them differently.
+   *
+   * @example
+   * Input: new QueryError(503, "Gemini unavailable")
+   * Output: QueryError { status: 503, message: "Gemini unavailable" }
+   *
+   * @example
+   * Input: new QueryError(400, "Missing message")
+   * Output: QueryError { status: 400, message: "Missing message" }
+   */
   constructor(status: number, message: string, options?: ErrorOptions) {
     super(message, options);
     this.status = status;
   }
 }
 
+/**
+ * Build a local plan for the longest exact catalog title with an optional supported price bound.
+ * Return undefined when the remaining words need interpretation.
+ * Several products may share a title. The plan keeps the title as a filter so search can check
+ * all their variants.
+ *
+ * Try the longest title first, then check whether a shorter title leaves a valid price
+ * condition. When including extra descriptors, require agreement across products sharing the
+ * title.
+ *
+ * @example
+ * Input: "Loom & Co Sequin Maxi Dress"
+ * Output: { intent: "product_search", hard: [{ field: "title", op: "anyOf", terms: ["Loom & Co
+ *   Sequin Maxi Dress"], ... }], ... }
+ *
+ * @example
+ * Input: "Loom & Co Sequin Maxi Dress in XL"
+ * Output: undefined (the extractor must interpret the extra size constraint)
+ */
 function titleQuery(message: string): Query | undefined {
   const words = message.split(/\s+/);
   // Longest exact title wins. Never discard trailing shopper requirements.
@@ -59,6 +92,29 @@ function titleQuery(message: string): Query | undefined {
   }
 }
 
+/**
+ * Validate the request and try the title shortcut before calling the extractor. Check the
+ * proposed evidence, resolve categories and merge valid edits before search. Throws QueryError
+ * on input, format or provider failures.
+ * The returned plan describes what to search for. Stock checks and product selection happen
+ * later in search.
+ *
+ * Reject invalid input before spending a model call. Abort extraction on timeout. Invalid JSON
+ * or schema failures produce a 502, while provider unavailability produces a 503.
+ *
+ * Verify new words before merging filters. Otherwise inherited terms like "white" could appear
+ * unsupported when the shopper simply says "show XL instead".
+ *
+ * @example
+ * Input: body = { message: "under 1500" }, extract = a provider returning a matching price
+ *   clause
+ * Output: Promise resolving to { message: "under 1500", hard: [{ field: "price", op: "lt",
+ *   terms: ["1500"], ... }], ... }
+ *
+ * @example
+ * Input: body = { message: "" }, extract = any provider
+ * Output: Rejected promise with QueryError { status: 400, ... }; provider never called
+ */
 export async function parseQuery(
   body: unknown,
   extract: Extractor,

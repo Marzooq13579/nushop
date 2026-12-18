@@ -46,13 +46,72 @@ const articles = readdirSync(dir)
 const help: Query = { ...plan(), intent: 'help' },
   scope: Query = { ...plan(), intent: 'out_of_scope' },
   context: Query = { ...plan(), intent: 'clarification' };
+/**
+ * Create a category clause for an offline example so a test can specify the desired plan
+ * independently of the model.
+ *
+ * @example
+ * Input: cat("shirt")
+ * Output: { field: "category", op: "anyOf", terms: ["shirt"], ... }
+ *
+ * @example
+ * Input: cat("trousers")
+ * Output: A category clause retaining the literal plural "trousers".
+ */
 const cat = (s: string) => t('category', s),
+  /**
+   * Build a colour clause for a scripted search or follow-up. Keep the supplied wording
+   * available for evidence checks.
+   *
+   * @example
+   * Input: color("navy")
+   * Output: { field: "color", terms: ["navy"], quote: "navy", ... }
+   *
+   * @example
+   * Input: color("white")
+   * Output: A color clause with terms ["white"].
+   */
   color = (s: string) => t('color', s),
+  /**
+   * Create a clothing-size clause without treating the value as a waist or inseam measurement.
+   *
+   * @example
+   * Input: size("L")
+   * Output: { field: "size", terms: ["L"], ... }
+   *
+   * @example
+   * Input: size("XXL")
+   * Output: A size clause with quote "XXL".
+   */
   size = (s: string) => t('size', s);
+/**
+ * Build a strict price ceiling for the scripted shopper messages. The literal quote supplies
+ * evidence for the less-than operator.
+ *
+ * @example
+ * Input: cap("1500")
+ * Output: { field: "price", op: "lt", terms: ["1500"], quote: "under 1500", ... }
+ *
+ * @example
+ * Input: cap("1200")
+ * Output: A price clause excluding exactly 1200.
+ */
 const cap = (s: string) => t('price', s, 'lt', 'under ' + s);
 const formal = t('occasion', 'formal'),
   stock = t('stock', 'in stock'),
   cotton = t('material', 'cotton');
+/**
+ * Copy a fixture plan and add explicit ascending price order. The quote lets the verifier
+ * distinguish requested sorting from inferred preference.
+ *
+ * @example
+ * Input: cheapest(plan())
+ * Output: A new plan with sort "price_asc" and sortQuote "cheapest".
+ *
+ * @example
+ * Input: cheapest(plan(size("L")))
+ * Output: Same sort plus the original size L constraint.
+ */
 const cheapest = (q: Query): Query => ({ ...q, sort: 'price_asc', sortQuote: 'cheapest' });
 const first = plan(color('navy'), cat('shirt'), size('L'), cap('1500'));
 type Example = [Query, number | string, number[]?];
@@ -129,6 +188,21 @@ const extras: [string, ...Example][] = [
   ['What is the return pickup fee?', help, 'abstained'],
   ['Can I return without a receipt?', help, 'abstained'],
 ];
+/**
+ * Check the exact source identity and policy wording rather than accepting any clickable
+ * citation.
+ *
+ * Flow: Compare IDs, versions and URLs in order. Read each expected section from the article
+ * fixture and confirm both its text and link appear in the message.
+ *
+ * @example
+ * Input: An abstaining answer with citations: [] and ids: []
+ * Output: Returns undefined with all checks passing.
+ *
+ * @example
+ * Input: An answer with no citations when ids = [0]
+ * Output: Throws an assertion error for the missing delivery source.
+ */
 export function checkHelp(
   r: Pick<ReturnType<typeof answerHelp>, 'message' | 'citations'>,
   ids: number[],
@@ -144,6 +218,21 @@ export function checkHelp(
     assert.ok(r.message.includes('](' + c.url + ')'));
   }
 }
+/**
+ * Run one scripted example through real parsing and search with a fake extractor. This isolates
+ * backend regressions from provider variability.
+ *
+ * Flow: Check the input and call count. Supply fixture quotes for help, then assert the
+ * expected status, variant count or citations before returning the result.
+ *
+ * @example
+ * Input: First supplied navy shirt message and cases[0]
+ * Output: Promise resolving to { status: "empty", total: 0, ... }.
+ *
+ * @example
+ * Input: Supplied cotton kurta size L message and cases[3]
+ * Output: Promise resolving to { status: "matched", total: 8, ... }.
+ */
 async function run(message: string, [q, expected, ids = []]: Example) {
   let calls = 0;
   const result = search(
@@ -181,6 +270,21 @@ async function run(message: string, [q, expected, ids = []]: Example) {
   }
   return result;
 }
+/**
+ * Coordinate the offline language fixtures for the development set. The expected plans are
+ * scripted so these checks do not measure live Gemini accuracy.
+ *
+ * Flow: Read 31 messages, run the standalone cases, carry previous plans through six follow-up
+ * turns and finish with the extra cases. An assertion stops the run on divergence.
+ *
+ * @example
+ * Input: Bundled messages and matching catalog
+ * Output: Promise<void> and a summary of 25 standalone, 6 chain and 20 extra checks.
+ *
+ * @example
+ * Input: Fixture containing only 30 usable lines
+ * Output: Promise rejected by the input count assertion.
+ */
 export async function runCases() {
   const lines = readFileSync(new URL('../data/dev_queries.txt', import.meta.url), 'utf8')
     .split(/\r?\n/)

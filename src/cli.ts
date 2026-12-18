@@ -3,6 +3,24 @@ import { createInterface } from 'node:readline';
 import { extract, helpRetriever } from './providers/gemini.ts';
 import { parseQuery } from './services/query.ts';
 
+/**
+ * Run the same parsing and response services as HTTP for a command-line question or a stream of
+ * input lines.
+ *
+ * Flow: Await retrieval warmup, read arguments or stdin and skip blank or comment lines.
+ * Consecutive chain: lines pass the previous plan to parseQuery. Other lines reset it. Print
+ * the plan or call respond. The first error stops processing with exit code 1.
+ *
+ * @example
+ * Input: --parse "Loom & Co Sequin Maxi Dress"
+ * Output: One JSON plan with a title clause, without product cards.
+ *
+ * @example
+ * Input: stdin lines "chain: cheapest trousers" then "chain: actually in waist 30" with valid
+ * extraction
+ * Output: Two JSON replies. The second keeps trousers and ascending price while adding waist
+ * 30.
+ */
 await helpRetriever.warm();
 const args = process.argv.slice(2);
 const parseOnly = args[0] === '--parse';

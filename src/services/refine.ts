@@ -1,6 +1,20 @@
 import type { Clause, Query } from '../schemas/query.ts';
 
-// Only pass search context. Never forward chat history, product copy or policy text.
+/**
+ * Keep only reusable search filters, preferences and sorting. Returning undefined for ambiguous
+ * or unrelated turns prevents accidental inheritance.
+ * Even a search with zero matches can provide useful filters when the shopper asks to raise the
+ * budget.
+ *
+ * @example
+ * Input: { intent: "product_search", hard: [], preferences: ["formal"], sort: "relevance",
+ *   sortQuote: null, unresolved: [], ... }
+ * Output: { hard: [], preferences: ["formal"], sort: "relevance", sortQuote: null }
+ *
+ * @example
+ * Input: previous = { intent: "help", ... }
+ * Output: undefined (a policy question cannot supply search filters)
+ */
 export function searchContext(previous?: Query) {
   if (previous?.intent !== 'product_search' || previous.reference || previous.unresolved.length)
     return;
@@ -9,7 +23,20 @@ export function searchContext(previous?: Query) {
   return { hard, preferences, sort, sortQuote };
 }
 
-// Commands are typed edits, never inferred from the shopper's phrasing.
+/**
+ * Identify the part of a field that an edit replaces. A new upper price bound can then leave the
+ * minimum intact.
+ * Both lt and lte use the upper slot, so changing "under" to "up to" replaces the old
+ * comparison.
+ *
+ * @example
+ * Input: { field: "price", op: "lt", terms: ["1500"], ... }
+ * Output: '["price","upper"]' (a serialized string)
+ *
+ * @example
+ * Input: { field: "price", op: "gte", terms: ["700"], ... }
+ * Output: '["price","lower"]' (independent of the upper bound)
+ */
 function slot(c: Clause) {
   const side =
     c.op === 'noneOf'
@@ -22,8 +49,22 @@ function slot(c: Clause) {
   return JSON.stringify([c.field, side]);
 }
 
-// Browser context describes a search, never a selected product. Resolve only
-// unambiguous scope conflicts before inheriting anything from that search.
+/**
+ * Correct a preference-only new shopping goal mistakenly marked as a follow-up. This keeps
+ * unrelated filters out of a fresh search.
+ * For example, "something for a wedding" can start fresh, while "these for a wedding" points
+ * back to the current results.
+ *
+ * @example
+ * Input: message = "something for a wedding", delta = { intent: "product_search", followUp:
+ *   true, hard: [], preferences: ["wedding"], unresolved: [], ... }
+ * Output: { ...delta, followUp: false }
+ *
+ * @example
+ * Input: message = "something for a wedding like these", delta = { intent: "product_search",
+ *   followUp: true, hard: [], preferences: ["wedding"], ... }
+ * Output: delta unchanged with followUp = true because "these" refers back
+ */
 export function checkScope(message: string, delta: Query): Query {
   if (
     !delta.followUp ||
@@ -44,6 +85,26 @@ export function checkScope(message: string, delta: Query): Query {
   return delta;
 }
 
+/**
+ * Merge a verified follow-up into a usable previous plan. Replace edited slots, keep other
+ * constraints and inherit sort unless the shopper changed it.
+ * Exclusions accumulate across turns. A new explicit sort takes precedence over an inherited
+ * one.
+ *
+ * Keep previous clauses whose slots were untouched, append the edits and combine preferences
+ * without duplicates. If there is no usable search or no actionable edit, ask what to change.
+ *
+ * @example
+ * Input: delta = { followUp: true, hard: [sizeXL], ... }, previous = { hard: [white, shirt,
+ *   sizeS], sort: "price_asc", ... }
+ * Output: { ...delta, hard: [white, shirt, sizeXL], sort: "price_asc", ... } (names represent
+ *   clauses)
+ *
+ * @example
+ * Input: delta = { intent: "product_search", followUp: true, hard: [sizeXL], unresolved: [],
+ *   reference: null, ... }, previous = undefined
+ * Output: { ...delta, unresolved: ["which search or filter to change"] }
+ */
 export function refine(delta: Query, previous?: Query): Query {
   if (
     !delta.followUp ||

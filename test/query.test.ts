@@ -85,6 +85,18 @@ test('Express endpoints share validation and extraction', async (t) => {
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const a = server.address();
   assert.ok(a && typeof a === 'object');
+  /**
+   * Send a JSON request to the test server on its assigned port. Return the raw fetch response
+   * so tests can inspect both status and body.
+   *
+   * @example
+   * Input: post("parse", " ")
+   * Output: Promise resolving to an HTTP 400 response.
+   *
+   * @example
+   * Input: post("search", "large shirt")
+   * Output: HTTP success with matching size L offers in the fixture.
+   */
   const post = (route: string, message: string) =>
     fetch('http://127.0.0.1:' + a.port + '/api/v1/query/' + route, {
       method: 'POST',

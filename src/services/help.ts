@@ -10,6 +10,26 @@ type Section = {
   url: string;
   text: string;
 };
+/**
+ * Index current Markdown sections by article ID and heading to make citations reproducible.
+ * Invalid articles and duplicate current IDs are excluded.
+ * The article status determines eligibility. The version is kept for citations rather than used
+ * to choose between duplicate IDs.
+ *
+ * Split articles at level-two headings. Each heading becomes part of the lookup key and the
+ * public URL anchor. Removing duplicate IDs after the scan also excludes the first ambiguous
+ * copy.
+ *
+ * @example
+ * Input: ["---\narticle_id: H1\nstatus: current\ntitle: Offers\nversion: 2\nurl:
+ *   https://nushop.in/help/offers\n---\n## Codes\nOne per order."]
+ * Output: Map { "H1|Codes" => { id: "H1", section: "Codes", version: 2, text: "One per order.",
+ *   url: "https://nushop.in/help/offers#codes", ... } }
+ *
+ * @example
+ * Input: Two copies of the same current article with ID H1, no other files
+ * Output: Map {} (both copies are excluded)
+ */
 export function buildSections(files: string[]) {
   const index = new Map<string, Section>();
   const ids = new Set<string>(),
@@ -71,7 +91,41 @@ export const helpDocuments = Array.from(sections, ([key, { title, text }]) => ({
   title,
   text,
 }));
+/**
+ * Collapse whitespace so layout differences do not invalidate otherwise identical questions or
+ * quotations.
+ * Case and punctuation are preserved so a quote must still match the actual policy wording.
+ *
+ * @example
+ * Input: "  One   per\norder.  "
+ * Output: "One per order."
+ *
+ * @example
+ * Input: "  Is shipping FREE?  "
+ * Output: "Is shipping FREE?" (case and punctuation survive)
+ */
 const normalize = (s: string) => s.trim().replace(/\s+/g, ' ');
+/**
+ * Verify that every question part is covered and each quote occurs in a current section. Return
+ * the original passages with citations, or abstain if any check fails.
+ * If one part of a multi-part question lacks evidence, the whole answer is withheld to avoid
+ * implying that every part was verified.
+ *
+ * Join the proposed question parts in order to catch a model answering only half the request.
+ * Look up each source and include repeated sections once. A verified quote can still be
+ * irrelevant.
+ *
+ * @example
+ * Input: message = "Can I stack coupons?", selection = { parts: [{ question: "Can I stack
+ *   coupons?", sources: [{ key: "HC-010|Using a coupon", quote: "One coupon per order" }] }] }
+ * Output: { status: "answered", citations: [{ id: "HC-010", section: "Using a coupon", ... }],
+ *   message: "...", ... }
+ *
+ * @example
+ * Input: message = "Where is my order?", selection = { parts: [] }
+ * Output: { status: "abstained", citations: [], contact: "https://nushop.in/help/contact", ...
+ *   }
+ */
 export function answerHelp(message: string, selection?: Support, index = sections) {
   const contact = Array.from(index.values()).find((s) => s.url.endsWith('/contact'));
   const abstain = {
